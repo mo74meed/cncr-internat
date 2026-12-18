@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#002465">
+  <meta name="description" content="Checklist interactive du Programme Commun des Concours d'Internat & Résidanat — Médecine (437 sujets, révision espacée, planning et suivi).">
+  <title>Internat &amp; Résidanat — Checklist Programme</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="manifest" href="manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar (Desktop) -->
+    <aside class="sidebar" aria-label="Navigation principale">
+      <div class="sidebar-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none">
+            <defs>
+              <linearGradient id="brandGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#002465"/>
+                <stop offset="1" stop-color="#1E4B94"/>
+              </linearGradient>
+            </defs>
+            <rect width="40" height="40" rx="12" fill="url(#brandGrad)"/>
+            <circle cx="20" cy="20" r="12" stroke="rgba(255,255,255,0.2)" stroke-width="2.5"/>
+            <path d="M20 8a12 12 0 0 1 11.4 8.3" stroke="#E03131" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M14.5 20.5l3.8 3.8 7.5-8" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">Internat &amp; Résidanat</span>
+          <span class="brand-sub" id="program-version-badge">Décembre 2026</span>
+        </div>
+      </div>
+
+      <div class="sidebar-section-label">Navigation</div>
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-route="dashboard">
+          <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.8"/><rect x="14" y="3" width="7" height="5" rx="1.8"/><rect x="14" y="12" width="7" height="9" rx="1.8"/><rect x="3" y="16" width="7" height="5" rx="1.8"/></svg></span>
+          <span>Tableau de bord</span>
+        </button>
+        <button class="nav-item" data-route="programme">
+          <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 9.5h6"/><path d="M9 13.5h4"/></svg></span>
+          <span>Programme</span>
+          <span class="nav-badge" id="badge-total-sujets">437</span>
+        </button>
+        <button class="nav-item" data-route="reviews">
+          <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg></span>
+          <span>À réviser</span>
+          <span class="nav-badge accent" id="badge-due-reviews">0</span>
+        </button>
+        <button class="nav-item" data-route="bookmarks">
+          <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></span>
+          <span>Favoris &amp; Difficiles</span>
+          <span class="nav-badge" id="badge-bookmarks">0</span>
+        </button>
+        <button class="nav-item" data-route="planning">
+          <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
+          <span>Planning</span>
+        </button>
+        <button class="nav-item" data-route="settings">
+          <span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+          <span>Paramètres</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-mini-progress">
+          <div class="mini-progress-header">
+            <span>Progression globale</span>
+            <strong id="sidebar-pct">0%</strong>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="sidebar-progress-fill" style="width:0%"></div>
+          </div>
+          <span class="mini-progress-sub" id="sidebar-sub">0 / 437 sujets</span>
+        </div>
+        <div class="sidebar-streak-row" id="sidebar-streak">
+          <span class="streak-flame" aria-hidden="true">🔥</span>
+          <span id="sidebar-streak-text">Série : 0 jour</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-wrapper">
+      <header class="topbar">
+        <div class="topbar-search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" id="global-search" class="search-input" placeholder="Rechercher un sujet, une spécialité, un numéro…" aria-label="Rechercher un sujet">
+          <kbd class="search-kbd" aria-hidden="true">/</kbd>
+          <button id="clear-search" class="clear-search-btn hidden" title="Effacer la recherche" aria-label="Effacer la recherche">&times;</button>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-install-pwa" class="btn btn-outline btn-sm hidden" title="Installer l'application">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="hide-sm">Installer</span>
+          </button>
+          <button id="btn-print" class="btn-icon" title="Imprimer la vue actuelle" aria-label="Imprimer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          </button>
+          <button id="btn-theme-toggle" class="btn-icon" title="Passer en mode sombre / clair" aria-label="Changer le thème">
+            <svg id="theme-icon-sun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg id="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main id="app-main" class="main-content" tabindex="-1">
+        <div class="loading-state">
+          <div class="spinner"></div>
+          <p>Chargement du programme…</p>
+        </div>
+      </main>
+    </div>
+
+    <!-- Bottom Navigation (Mobile) -->
+    <nav class="bottom-nav" aria-label="Navigation mobile">
+      <button class="bottom-nav-item active" data-route="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span>Accueil</span>
+      </button>
+      <button class="bottom-nav-item" data-route="programme">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        <span>Programme</span>
+      </button>
+      <button class="bottom-nav-item" data-route="reviews">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        <span>À réviser</span>
+        <span class="mobile-dot hidden" id="mobile-due-dot"></span>
+      </button>
+      <button class="bottom-nav-item" data-route="bookmarks">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+        <span>Favoris</span>
+      </button>
+      <button class="bottom-nav-item" data-route="planning">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Planning</span>
+      </button>
+      <button class="bottom-nav-item" data-route="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Réglages</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Subject Detail Modal -->
+  <div id="subject-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card" id="modal-card">
+      <div class="modal-accent-bar" id="modal-accent-bar"></div>
+      <div class="modal-body">
+        <div class="modal-header">
+          <div class="modal-badges" id="modal-badges"></div>
+          <button id="modal-close" class="btn-icon modal-close-btn" aria-label="Fermer">&times;</button>
+        </div>
+        <h2 id="modal-title" class="modal-title"></h2>
+
+        <div class="modal-section">
+          <label class="modal-label">Niveau de maîtrise</label>
+          <div class="status-selector" id="modal-status-selector">
+            <button class="status-opt" data-status="0"><span class="st-dot"></span>Non vu</button>
+            <button class="status-opt" data-status="1"><span class="st-dot"></span>Lu</button>
+            <button class="status-opt" data-status="2"><span class="st-dot"></span>Consolidé</button>
+            <button class="status-opt" data-status="3"><span class="st-dot"></span>Maîtrisé</button>
+          </div>
+        </div>
+
+        <div class="modal-section modal-toggles">
+          <button id="modal-toggle-fav" class="toggle-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            <span>Favori</span>
+          </button>
+          <button id="modal-toggle-hard" class="toggle-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Difficile</span>
+          </button>
+          <button id="modal-toggle-frequent" class="toggle-chip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <span>Fréquent au concours</span>
+          </button>
+        </div>
+
+        <div class="modal-section" id="modal-srs-section">
+          <div class="srs-box">
+            <div>
+              <span class="srs-title">Révision espacée (J+1 · J+3 · J+7 · J+21)</span>
+              <p class="srs-info" id="modal-srs-info">Non planifiée</p>
+            </div>
+            <button id="modal-srs-done" class="btn btn-sm btn-primary">Marquer révisé</button>
+          </div>
+        </div>
+
+        <div class="modal-section">
+          <div class="modal-label-row">
+            <label for="modal-note" class="modal-label" style="margin-bottom:0;">Note personnelle</label>
+            <span class="note-saved-hint" id="note-saved-hint">Sauvegarde auto</span>
+          </div>
+          <textarea id="modal-note" class="modal-textarea" rows="4" placeholder="Points clés, références de cours, pièges à éviter, moyens mnémotechniques…"></textarea>
+        </div>
+
+        <div class="modal-section hidden" id="modal-linked-section">
+          <label class="modal-label">Sujets liés</label>
+          <div id="modal-linked-list" class="linked-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Static fallback for file:// opening, while programme.json stays primary over HTTP -->
+  <script src="programme-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "Internat & Résidanat — Checklist Programme",
+  "short_name": "Internat 2026",
+  "description": "Checklist interactive du Programme Commun des Concours d'Internat & Résidanat (437 sujets, révision espacée, planning).",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F5F7FB",
+  "theme_color": "#002465",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
