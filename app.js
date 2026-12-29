@@ -1,1334 +1,869 @@
 (() => {
   'use strict';
+  const C = window.Core;
+  const KEY = 'internat_residanat_state_v1'; // inchangée : la progression existante est conservée
+  const STATUS = ['Non vu', 'Lu', 'Consolidé', 'Maîtrisé'];
+  const GRADES = ['Oublié', 'Difficile', 'Bien', 'Facile'];
+  const ROUTES = ['dashboard', 'programme', 'reviews', 'draw', 'bookmarks', 'planning', 'settings'];
 
-  const STORAGE_KEY = 'internat_residanat_state_v1';
-  const SRS_INTERVALS = [1, 3, 7, 21]; // J+1, J+3, J+7, J+21
-  const STATUS_LABELS = ['Non vu', 'Lu', 'Consolidé', 'Maîtrisé'];
-
-  // Clean inline SVG icons for each rubrique
-  const RUBRIQUE_ICONS = {
-    'anatomie': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a4 4 0 0 0-4 4v2a4 4 0 0 0 8 0V6a4 4 0 0 0-4-4Z"/><path d="M6 12v1a6 6 0 0 0 12 0v-1"/><path d="M12 19v3"/><path d="M9 22h6"/></svg>',
-    'biologie': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3h6"/><path d="M10 3v6.5L5 19a2 2 0 0 0 1.8 2.9h10.4A2 2 0 0 0 19 19l-5-9.5V3"/><path d="M7.5 15h9"/></svg>',
-    'pathologies-medicales': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>',
-    'pathologies-chirurgicales': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 4.5 19.5 9.5"/><path d="M18 3l3 3-9.5 9.5L6 18l2.5-5.5L18 3z"/><path d="M4 20h6"/></svg>',
-    'urgences-medicales': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
-    'urgences-chirurgicales': '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>',
+  const svg = (d, fill = 'none') => `<svg viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    star: '<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
+    warn: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>',
+    bolt: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+    note: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    left: '<path d="m15 18-6-6 6-6"/>',
+    right: '<path d="m9 18 6-6-6-6"/>',
+  };
+  const RUB_ICON = {
+    anatomie: '<circle cx="12" cy="5" r="3"/><path d="M12 8v8M7 11h10M9 22l3-6 3 6"/>',
+    biologie: '<path d="M9 3h6M10 3v6.5L5 19a2 2 0 0 0 1.8 2.9h10.4A2 2 0 0 0 19 19l-5-9.5V3M7.5 15h9"/>',
+    'pathologies-medicales': '<path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1M8 15a6 6 0 0 0 12 0v-3"/><circle cx="20" cy="10" r="2"/>',
+    'pathologies-chirurgicales': '<path d="M18 3l3 3-9.500 9.500L6 18l2.500-5.500L18 3zM4 21h8"/>',
+    'urgences-medicales': '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    'urgences-chirurgicales': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM12 8v8M8 12h8"/>',
   };
 
-  let programme = null;
-  let state = loadState();
-  let currentRoute = 'dashboard';
-  let activePhase = 'all';
-  let activeView = state.settings.defaultView || 'accordion';
-  let filters = {
-    rubrique: 'all',
-    specialite: 'all',
-    status: 'all',
-    onlyFav: false,
-    onlyHard: false,
-    onlyFrequent: false,
-    onlyNotes: false,
-  };
+  let data, byId, rub, state;
+  let route = 'dashboard';
+  let phase = 'all';
+  let view;
+  const blankFilters = () => ({ rubrique: 'all', specialite: 'all', status: 'all', fav: false, hard: false, frequent: false, note: false, due: false });
+  let filters = blankFilters();
+  let filtersOpen = false;
+  let query = '';
   let bookmarkTab = 'fav';
-  let searchQuery = '';
-  let openAccordions = new Set(['anatomie']);
-  let activeModalId = null;
+  const open = new Set(['anatomie']);
+  let modalId = null;
+  let modalList = [];
+  let lastFocus = null;
+  let draw = { phase: 'all', rubrique: 'all', pool: 'all', id: null, started: 0, stopped: 0, seen: [] };
+  let drawTimer = null;
   let deferredPrompt = null;
-  let noteSaveTimer = null;
 
-  // --- Utilities ---
-  function todayISO() {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const norm = (s) => String(s || '').toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/’/g, "'").normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const today = () => C.todayISO();
+  const user = (id) => state.sujets[id] || C.emptySujet();
+  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  const frDate = (iso, opts = { day: 'numeric', month: 'long', year: 'numeric' }) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', opts).replace(/\b1 (?=[a-zéû])/, '1er ');
+  const examFor = (s) => (s.phase === 'admission' ? state.settings.dateAdmission : state.settings.dateAdmissibilite);
+  const tint = (color) => `--c:${color}`;
+
+  // ---------- Persistance ----------
+  function load() {
+    try { return C.normalizeState(JSON.parse(localStorage.getItem(KEY))); } catch { return C.defaultState(); }
+  }
+  let saveWarned = false;
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch { if (!saveWarned) { saveWarned = true; toast('Enregistrement impossible : stockage du navigateur plein ou bloqué. Exportez une sauvegarde.'); } }
   }
 
-  function addDaysISO(baseISO, days) {
-    const d = new Date(baseISO + 'T00:00:00');
-    d.setDate(d.getDate() + days);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
-
-  function daysBetween(isoA, isoB) {
-    const a = new Date(isoA + 'T00:00:00');
-    const b = new Date(isoB + 'T00:00:00');
-    return Math.round((b - a) / 86400000);
-  }
-
-  function normalizeText(str) {
-    return (str || '')
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
-  }
-
-  function escapeHTML(str) {
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
-  function hexToRgba(hex, alpha) {
-    const h = hex.replace('#', '');
-    const r = parseInt(h.substring(0, 2), 16);
-    const g = parseInt(h.substring(2, 4), 16);
-    const b = parseInt(h.substring(4, 6), 16);
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  }
-
-  function showToast(msg) {
-    const container = document.getElementById('toast-container');
+  function toast(msg, undo) {
+    const box = $('#toast-container');
+    while (box.children.length > 2) box.firstChild.remove();
     const el = document.createElement('div');
     el.className = 'toast';
-    el.textContent = msg;
-    container.appendChild(el);
-    setTimeout(() => el.remove(), 2600);
+    el.append(msg);
+    if (undo) {
+      const b = document.createElement('button');
+      b.textContent = 'Annuler';
+      b.onclick = () => { undo(); el.remove(); };
+      el.append(b);
+    }
+    box.append(el);
+    setTimeout(() => el.remove(), undo ? 6000 : 2800);
   }
 
-  // --- Persistence ---
-  function defaultState() {
-    return {
-      sujets: {},
-      settings: {
-        theme: 'light', // Clear theme by default
-        defaultView: 'accordion',
-        dailyGoal: 5,
-        dateAdmissibilite: '',
-        dateAdmission: '',
-      },
-      streak: {
-        count: 0,
-        lastDate: '',
-        todayCount: 0,
-        todayDate: todayISO(),
-      },
+  // Instantané des sujets + journal du jour, pour « Annuler »
+  function snapshot(ids) {
+    const d = today();
+    const prev = ids.map((id) => [id, state.sujets[id] && { ...state.sujets[id] }]);
+    const log = state.log[d] && [...state.log[d]];
+    return () => {
+      prev.forEach(([id, u]) => (u ? (state.sujets[id] = { ...u, updatedAt: Date.now() }) : (state.sujets[id] = { ...C.emptySujet(), updatedAt: Date.now() })));
+      if (log) state.log[d] = log; else delete state.log[d];
+      save(); refresh();
     };
   }
 
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultState();
-      const parsed = JSON.parse(raw);
-      const def = defaultState();
-      return {
-        sujets: parsed.sujets || {},
-        settings: { ...def.settings, ...(parsed.settings || {}) },
-        streak: { ...def.streak, ...(parsed.streak || {}) },
-      };
-    } catch {
-      return defaultState();
-    }
+  function logActivity(id) {
+    const d = today();
+    const list = (state.log[d] = state.log[d] || []);
+    if (list.includes(id)) return; // un sujet ne compte qu'une fois par jour
+    list.push(id);
+    if (list.length === state.settings.dailyGoal) toast(`Objectif du jour atteint : ${list.length} sujets.`);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   }
 
-  function saveState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors
-    }
+  function patch(id, changes) {
+    state.sujets[id] = { ...user(id), ...changes, updatedAt: Date.now() };
+    save();
   }
 
-  function getUserSujet(id) {
-    return state.sujets[id] || {
-      status: 0,
-      note: '',
-      fav: false,
-      hard: false,
-      frequent: false,
-      updatedAt: null,
-      nextReview: null,
-      reviewStep: 0,
-    };
+  function setStatus(id, status) {
+    const u = user(id);
+    if (u.status === status) return;
+    const changes = { status };
+    if (status === 0) { changes.nextReview = null; changes.reviewStep = 0; }
+    else if (!u.nextReview) { changes.nextReview = C.capToExam(C.addDays(today(), 1), today(), examFor(byId[id])); changes.reviewStep = 1; }
+    if (status > u.status) logActivity(id);
+    patch(id, changes);
   }
 
-  function recordDailyActivity() {
-    const today = todayISO();
-    if (state.streak.todayDate !== today) {
-      const yesterday = addDaysISO(today, -1);
-      if (state.streak.lastDate === yesterday) {
-        state.streak.count += 1;
-      } else if (state.streak.lastDate !== today) {
-        state.streak.count = 1;
-      }
-      state.streak.todayDate = today;
-      state.streak.todayCount = 1;
-      state.streak.lastDate = today;
-    } else {
-      state.streak.todayCount += 1;
-      if (state.streak.count === 0) state.streak.count = 1;
-      state.streak.lastDate = today;
-    }
-    const goal = state.settings.dailyGoal || 5;
-    if (state.streak.todayCount === goal) {
-      showToast(`Objectif du jour atteint (${goal}/${goal}) !`);
-    }
+  function review(id, grade) {
+    const u = user(id);
+    const plan = C.planReview(u, grade, today(), examFor(byId[id]));
+    logActivity(id);
+    patch(id, { status: grade === 0 ? 1 : Math.max(1, u.status), nextReview: plan.nextReview, reviewStep: plan.reviewStep, hard: grade === 0 ? true : u.hard });
+    return plan;
   }
 
-  function updateUserSujet(id, patch, options = {}) {
-    const prev = getUserSujet(id);
-    const next = { ...prev, ...patch, updatedAt: Date.now() };
-
-    if (options.scheduleSRS) {
-      const step = Math.min(prev.reviewStep || 0, SRS_INTERVALS.length - 1);
-      const interval = SRS_INTERVALS[step];
-      next.nextReview = addDaysISO(todayISO(), interval);
-      next.reviewStep = Math.min(step + 1, SRS_INTERVALS.length - 1);
-    } else if (patch.status !== undefined && patch.status > 0 && !prev.nextReview) {
-      next.nextReview = addDaysISO(todayISO(), SRS_INTERVALS[0]);
-      next.reviewStep = 1;
-    } else if (patch.status === 0) {
-      next.nextReview = null;
-      next.reviewStep = 0;
-    }
-
-    if (patch.status !== undefined && patch.status !== prev.status) {
-      recordDailyActivity();
-    }
-
-    state.sujets[id] = next;
-    saveState();
-    updateGlobalBadges();
-  }
-
-  function cycleStatus(id, triggerEl) {
-    const cur = getUserSujet(id).status || 0;
-    const next = (cur + 1) % 4;
-    updateUserSujet(id, { status: next });
-    if (triggerEl) {
-      triggerEl.classList.remove('pop-anim');
-      void triggerEl.offsetWidth;
-      triggerEl.classList.add('pop-anim');
-    }
-    showToast(`Statut : ${STATUS_LABELS[next]}`);
-    renderCurrentRoute();
-  }
-
-  // --- Theme ---
-  function applyTheme() {
-    const theme = state.settings.theme || 'light';
-    document.documentElement.setAttribute('data-theme', theme);
-    const isDark =
-      theme === 'dark' ||
-      (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    document.getElementById('theme-icon-sun').classList.toggle('hidden', !isDark);
-    document.getElementById('theme-icon-moon').classList.toggle('hidden', isDark);
-  }
-
-  // --- Stats & Helpers ---
-  function getRubriqueMap() {
-    const map = {};
-    programme.rubriques.forEach((r) => (map[r.id] = r));
-    return map;
-  }
-
-  function computeStats(list) {
+  // ---------- Calculs ----------
+  function stats(list) {
     const counts = [0, 0, 0, 0];
-    let weighted = 0;
-    list.forEach((s) => {
-      const st = getUserSujet(s.id).status || 0;
-      counts[st] += 1;
-      weighted += st / 3;
-    });
+    list.forEach((s) => counts[user(s.id).status]++);
     const total = list.length;
-    const pct = total ? Math.round((weighted / total) * 100) : 0;
-    const seen = total - counts[0];
-    return { total, counts, seen, pct };
+    const raw = total ? ((counts[1] + 2 * counts[2] + 3 * counts[3]) / (3 * total)) * 100 : 0;
+    const pct = raw > 0 && raw < 10 ? raw.toFixed(1).replace('.', ',') : Math.floor(raw);
+    return { total, counts, seen: total - counts[0], pct, raw };
+  }
+  const dueList = () => data.sujets.filter((s) => C.isDue(state.sujets[s.id], today()))
+    .sort((a, b) => user(a.id).nextReview.localeCompare(user(b.id).nextReview));
+  const todayCount = () => (state.log[today()] || []).length;
+
+  function matches(s) {
+    const u = user(s.id);
+    const f = filters;
+    if (phase !== 'all' && s.phase !== phase) return false;
+    if (f.rubrique !== 'all' && s.rubrique !== f.rubrique) return false;
+    if (f.specialite !== 'all' && s.specialite !== f.specialite) return false;
+    if (f.status !== 'all' && u.status !== +f.status) return false;
+    if (f.fav && !u.fav) return false;
+    if (f.hard && !u.hard) return false;
+    if (f.frequent && !u.frequent) return false;
+    if (f.note && !u.note.trim()) return false;
+    if (f.due && !C.isDue(u, today())) return false;
+    const q = norm(query).trim();
+    if (!q) return true;
+    if (/^#?\d+$/.test(q)) return String(s.numero) === q.replace('#', '');
+    const hay = s.hay + ' ' + norm(u.note);
+    return q.split(/\s+/).every((w) => hay.includes(w));
   }
 
-  function getDueReviews() {
-    const today = todayISO();
-    return programme.sujets.filter((s) => {
-      const u = getUserSujet(s.id);
-      return u.nextReview && u.nextReview <= today && u.status > 0;
+  // Surligne les mots recherchés sans casser les accents
+  function highlight(title) {
+    const words = norm(query).split(/\s+/).filter((w) => w.length > 1);
+    if (!words.length) return esc(title);
+    let plain = '';
+    const map = [];
+    [...title].forEach((ch, i) => { for (const c of norm(ch)) { plain += c; map.push(i); } });
+    const marks = new Array(title.length).fill(false);
+    words.forEach((w) => {
+      for (let at = plain.indexOf(w); at !== -1; at = plain.indexOf(w, at + w.length))
+        for (let k = at; k < at + w.length; k++) marks[map[k]] = true;
     });
+    let out = '', on = false;
+    [...title].forEach((ch, i) => {
+      if (marks[i] !== on) { out += marks[i] ? '<mark>' : '</mark>'; on = marks[i]; }
+      out += esc(ch);
+    });
+    return out + (on ? '</mark>' : '');
   }
 
-  function updateGlobalBadges() {
-    if (!programme) return;
-    const stats = computeStats(programme.sujets);
-    document.getElementById('sidebar-pct').textContent = `${stats.pct}%`;
-    document.getElementById('sidebar-progress-fill').style.width = `${stats.pct}%`;
-    document.getElementById('sidebar-sub').textContent = `${stats.counts[3]} maîtrisés · ${stats.seen}/${stats.total} vus`;
+  // ---------- Fragments ----------
+  const pill = (id) => `<button class="status-pill status-${user(id).status}" data-action="cycle" data-id="${id}" title="Changer le niveau" aria-label="Niveau : ${STATUS[user(id).status]}. Toucher pour changer"><span class="st-dot"></span>${STATUS[user(id).status]}</button>`;
+  const toggles = (id) => {
+    const u = user(id);
+    return `<button class="icon-toggle ${u.fav ? 'active-fav' : ''}" data-action="flag" data-flag="fav" data-id="${id}" aria-pressed="${u.fav}" aria-label="Favori" title="Favori">${svg(ICON.star, u.fav ? 'currentColor' : 'none')}</button>
+      <button class="icon-toggle ${u.hard ? 'active-hard' : ''}" data-action="flag" data-flag="hard" data-id="${id}" aria-pressed="${u.hard}" aria-label="Difficile" title="Difficile">${svg(ICON.warn)}</button>`;
+  };
 
-    const dueCount = getDueReviews().length;
-    document.getElementById('badge-due-reviews').textContent = dueCount;
-    document.getElementById('mobile-due-dot').classList.toggle('hidden', dueCount === 0);
+  function row(s, { showRub = false, showSpec = true } = {}) {
+    const u = user(s.id);
+    const r = rub[s.rubrique];
+    const tags = [
+      showRub ? `<span class="mini-tag tint">${esc(r.nom)}</span>` : '',
+      showSpec && s.specialite ? `<span class="mini-tag">${esc(s.specialite)}</span>` : '',
+      u.frequent ? '<span class="mini-tag freq">Fréquent</span>' : '',
+      u.note.trim() ? '<span class="mini-tag note-tag">Note</span>' : '',
+      C.isDue(u, today()) ? '<span class="mini-tag due">À réviser</span>' : '',
+    ].join('');
+    return `<div class="subject-row lvl-${u.status}" data-row="${s.id}" style="${tint(r.couleur)}">
+      <span class="subject-num">${s.numero}</span>
+      <button class="subject-main" data-action="open" data-id="${s.id}">
+        <span class="subject-title">${highlight(s.titre)}</span>
+        ${tags ? `<span class="subject-tags">${tags}</span>` : ''}
+      </button>
+      <div class="subject-actions">${toggles(s.id)}${pill(s.id)}</div>
+    </div>`;
+  }
 
-    const bmCount = programme.sujets.filter((s) => {
-      const u = getUserSujet(s.id);
-      return u.fav || u.hard;
-    }).length;
-    document.getElementById('badge-bookmarks').textContent = bmCount;
+  const header = (title, sub, extra = '') => `<div class="page-header"><div><h1 class="page-title">${title}</h1><p class="page-subtitle">${sub}</p></div>${extra}</div>`;
+  const empty = (icon, title, text, action = '') => `<div class="card empty-state"><div class="empty-icon">${svg(icon)}</div><h3>${title}</h3><p>${text}</p>${action}</div>`;
+  const bar = (pct, color) => `<div class="progress-track"><div class="progress-fill" style="width:${pct}%${color ? `;background:${color}` : ''}"></div></div>`;
+  const segmented = (name, current, options) => `<div class="segmented" role="group">${options.map(([v, l]) => `<button class="seg-btn ${v === current ? 'active' : ''}" aria-pressed="${v === current}" data-action="${name}" data-v="${v}">${l}</button>`).join('')}</div>`;
 
-    const streakText = document.getElementById('sidebar-streak-text');
-    if (streakText) {
-      const c = state.streak.count || 0;
-      streakText.textContent = `Série : ${c} jour${c > 1 ? 's' : ''}`;
+  function heatmap() {
+    const t = today();
+    const weeks = 18;
+    const dow = (new Date(t + 'T12:00:00').getDay() + 6) % 7; // lundi = 0
+    const start = C.addDays(t, -(dow + (weeks - 1) * 7));
+    const goal = state.settings.dailyGoal;
+    let cells = '';
+    for (let i = 0; i < weeks * 7; i++) {
+      const d = C.addDays(start, i);
+      if (d > t) break;
+      const log = state.log[d];
+      const n = log ? log.length : 0;
+      const lvl = !log ? 0 : n >= goal * 2 ? 4 : n >= goal ? 3 : n >= goal / 2 ? 2 : 1;
+      cells += `<i class="hm hm-${lvl}" title="${frDate(d, { day: 'numeric', month: 'short' })} : ${plural(n, 'sujet')}"></i>`;
     }
+    return `<div class="heatmap" role="img" aria-label="Activité des ${weeks} dernières semaines">${cells}</div>`;
   }
 
-  function getFilteredSujets() {
-    const q = normalizeText(searchQuery.trim());
-    return programme.sujets.filter((s) => {
-      if (activePhase !== 'all' && s.phase !== activePhase) return false;
-      if (filters.rubrique !== 'all' && s.rubrique !== filters.rubrique) return false;
-      if (filters.specialite !== 'all' && (s.specialite || '') !== filters.specialite) return false;
-
-      const u = getUserSujet(s.id);
-      if (filters.status !== 'all' && u.status !== Number(filters.status)) return false;
-      if (filters.onlyFav && !u.fav) return false;
-      if (filters.onlyHard && !u.hard) return false;
-      if (filters.onlyFrequent && !u.frequent) return false;
-      if (filters.onlyNotes && !u.note.trim()) return false;
-
-      if (q) {
-        const hay = normalizeText(`${s.titre} ${s.specialite || ''} ${s.numero}`);
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+  function forecast() {
+    const t = today();
+    const days = Array.from({ length: 14 }, (_, i) => ({ d: C.addDays(t, i), n: 0 }));
+    data.sujets.forEach((s) => {
+      const u = state.sujets[s.id];
+      if (!u || !u.nextReview || !u.status) return;
+      const i = Math.max(0, C.daysBetween(t, u.nextReview));
+      if (i < 14) days[i].n++;
     });
+    const max = Math.max(1, ...days.map((x) => x.n));
+    return `<div class="forecast">${days.map((x, i) => `<div class="fc-col" title="${frDate(x.d)} : ${plural(x.n, 'révision')}"><span>${x.n || ''}</span><i style="height:${Math.max(3, (x.n / max) * 70)}px" class="${i === 0 ? 'now' : ''}"></i><small>${i === 0 ? 'Auj.' : new Date(x.d + 'T12:00:00').getDate()}</small></div>`).join('')}</div>`;
   }
 
-  // --- Shared Renderers ---
-  function renderStatusPill(id, status) {
-    return `<button class="status-pill status-${status}" data-action="cycle-status" data-id="${id}" title="Cliquer pour changer le niveau"><span class="st-dot"></span>${STATUS_LABELS[status]}</button>`;
-  }
+  // ---------- Pages ----------
+  const pages = {
+    dashboard() {
+      const all = stats(data.sujets);
+      const due = dueList();
+      const goal = state.settings.dailyGoal;
+      const done = todayCount();
+      const fresh = C.pickNew(data.sujets, state, Math.max(0, goal - done));
+      const streak = C.streak(state.log, today());
+      const R = 56, circ = 2 * Math.PI * R;
+      const count = (date) => {
+        if (!date) return '—';
+        const n = C.daysBetween(today(), date);
+        return n > 0 ? `J-${n}` : n === 0 ? 'Jour J' : 'Passée';
+      };
+      const backupOld = all.seen >= 10 && (!state.lastBackup || C.daysBetween(state.lastBackup, today()) >= 14);
+      const phaseCard = (p, label, color) => {
+        const st = stats(data.sujets.filter((s) => s.phase === p));
+        return `<button class="card phase-card" style="--phase-color:${color}" data-action="jump" data-phase="${p}">
+          <div class="phase-card-top"><span class="phase-pill">${label}</span><strong class="tabular">${st.pct}%</strong></div>
+          ${bar(st.raw, color)}
+          <div class="rubrique-footer"><span>${st.counts[3]} maîtrisés</span><span><strong>${st.seen}</strong> / ${st.total} vus</span></div></button>`;
+      };
 
-  function renderMiniRing(pct, color) {
-    const r = 19;
-    const circ = 2 * Math.PI * r;
-    const offset = circ - (pct / 100) * circ;
-    return `
-      <div class="ring-wrap-sm">
-        <svg class="ring-svg" viewBox="0 0 48 48">
-          <circle cx="24" cy="24" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="5"/>
-          <circle cx="24" cy="24" r="${r}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${offset}" style="transition: stroke-dashoffset 0.55s ease"/>
-        </svg>
-        <div class="ring-label"><span class="ring-pct-sm" style="color:${color}">${pct}%</span></div>
-      </div>
-    `;
-  }
-
-  function renderSubjectRow(s, rubMap) {
-    const u = getUserSujet(s.id);
-    const rub = rubMap[s.rubrique];
-    const numBg = hexToRgba(rub.couleur, 0.11);
-    return `
-      <div class="subject-row" data-id="${s.id}">
-        <span class="subject-num" style="color:${rub.couleur}; background:${numBg}">#${s.numero}</span>
-        <div class="subject-main" data-action="open-modal" data-id="${s.id}">
-          <div class="subject-title">${escapeHTML(s.titre)}</div>
-          <div class="subject-tags">
-            ${s.specialite ? `<span class="mini-tag">${escapeHTML(s.specialite)}</span>` : ''}
-            ${u.frequent ? `<span class="mini-tag freq">Fréquent</span>` : ''}
-            ${u.note.trim() ? `<span class="mini-tag note-tag">Note</span>` : ''}
-            ${s.lies && s.lies.length ? `<span class="mini-tag linked">${s.lies.length} lié${s.lies.length > 1 ? 's' : ''}</span>` : ''}
-          </div>
-        </div>
-        <div class="subject-actions">
-          <button class="icon-toggle ${u.fav ? 'active-fav' : ''}" data-action="toggle-fav" data-id="${s.id}" title="Favori" aria-label="Favori">
-            <svg viewBox="0 0 24 24" fill="${u.fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-          </button>
-          <button class="icon-toggle ${u.hard ? 'active-hard' : ''}" data-action="toggle-hard" data-id="${s.id}" title="Difficile" aria-label="Difficile">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-          </button>
-          <button class="icon-toggle ${u.note.trim() ? 'has-note' : ''}" data-action="open-modal" data-id="${s.id}" title="Ouvrir la fiche / note" aria-label="Note">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          </button>
-          ${renderStatusPill(s.id, u.status)}
-        </div>
-      </div>
-    `;
-  }
-
-  // --- Route Renderers ---
-  function renderDashboard() {
-    const main = document.getElementById('app-main');
-    const global = computeStats(programme.sujets);
-    const admiss = computeStats(programme.sujets.filter((s) => s.phase === 'admissibilite'));
-    const adm = computeStats(programme.sujets.filter((s) => s.phase === 'admission'));
-    const due = getDueReviews();
-
-    const r = 56;
-    const circ = 2 * Math.PI * r;
-    const offset = circ - (global.pct / 100) * circ;
-
-    const p3 = global.total ? (global.counts[3] / global.total) * 100 : 0;
-    const p2 = global.total ? (global.counts[2] / global.total) * 100 : 0;
-    const p1 = global.total ? (global.counts[1] / global.total) * 100 : 0;
-
-    const today = todayISO();
-    const todayCount = state.streak.todayDate === today ? state.streak.todayCount : 0;
-    const goal = state.settings.dailyGoal || 5;
-    const goalPct = Math.min(100, Math.round((todayCount / goal) * 100));
-
-    const d1 = state.settings.dateAdmissibilite ? daysBetween(today, state.settings.dateAdmissibilite) : null;
-    const d2 = state.settings.dateAdmission ? daysBetween(today, state.settings.dateAdmission) : null;
-
-    main.innerHTML = `
+      return `
       <div class="hero-banner">
         <div class="ring-wrap">
-          <svg class="ring-svg" viewBox="0 0 138 138">
-            <circle class="ring-bg-hero" cx="69" cy="69" r="${r}"/>
-            <circle class="ring-fg-hero" cx="69" cy="69" r="${r}" stroke-dasharray="${circ}" stroke-dashoffset="${offset}"/>
-          </svg>
-          <div class="ring-label">
-            <span class="ring-pct">${global.pct}%</span>
-            <span class="ring-sub">Global</span>
-          </div>
+          <svg class="ring-svg" viewBox="0 0 138 138"><circle class="ring-bg-hero" cx="69" cy="69" r="${R}"/><circle class="ring-fg-hero" cx="69" cy="69" r="${R}" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - all.raw / 100)}"/></svg>
+          <div class="ring-label"><span class="ring-pct">${all.pct}%</span><span class="ring-sub">Maîtrise</span></div>
         </div>
-
         <div class="hero-content">
-          <div class="hero-eyebrow">
-            <span class="hero-eyebrow-dot"></span>
-            Programme Commun · ${escapeHTML(programme.meta.version)}
-          </div>
           <h1 class="hero-title">Tableau de bord</h1>
-          <p class="hero-subtitle">${global.seen} sujets abordés sur ${global.total} · ${global.counts[3]} maîtrisés à 100%</p>
-
-          <div class="stacked-bar" aria-label="Répartition des niveaux de maîtrise">
-            <div class="stacked-seg seg-3" style="width:${p3}%"></div>
-            <div class="stacked-seg seg-2" style="width:${p2}%"></div>
-            <div class="stacked-seg seg-1" style="width:${p1}%"></div>
-          </div>
-
-          <div class="hero-legend">
-            <span class="hero-legend-item"><span class="legend-dot" style="background:#22C55E"></span>Maîtrisé : <strong>${global.counts[3]}</strong></span>
-            <span class="hero-legend-item"><span class="legend-dot" style="background:#F59E0B"></span>Consolidé : <strong>${global.counts[2]}</strong></span>
-            <span class="hero-legend-item"><span class="legend-dot" style="background:#60A5FA"></span>Lu : <strong>${global.counts[1]}</strong></span>
-            <span class="hero-legend-item"><span class="legend-dot" style="background:rgba(255,255,255,0.35)"></span>Non vu : <strong>${global.counts[0]}</strong></span>
-          </div>
-
-          <div class="hero-actions">
-            <button class="btn btn-white" id="dash-go-prog">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-              Ouvrir le programme
-            </button>
-            <button class="btn btn-ghost-light" id="dash-go-planning">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-              Voir le planning
-            </button>
+          <p class="hero-subtitle">${all.seen} sujets vus sur ${all.total} · ${all.counts[3]} maîtrisés</p>
+          <div class="stacked-bar" aria-hidden="true">${[3, 2, 1].map((i) => `<div class="stacked-seg seg-${i}" style="width:${(all.counts[i] / all.total) * 100}%"></div>`).join('')}</div>
+          <div class="hero-countdown">
+            <button data-action="go" data-v="settings"><small>Admissibilité</small><strong>${count(state.settings.dateAdmissibilite)}</strong></button>
+            <button data-action="go" data-v="settings"><small>Admission</small><strong>${count(state.settings.dateAdmission)}</strong></button>
+            <div><small>Série</small><strong>${plural(streak, 'jour')}</strong></div>
           </div>
         </div>
       </div>
 
-      <div class="grid-3">
-        <div class="card kpi-card">
-          <div class="kpi-head">
-            <div class="kpi-label-group">
-              <span class="kpi-icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-              <span class="kpi-title">Objectif du jour</span>
-            </div>
-            <span class="rubrique-count">${todayCount} / ${goal}</span>
-          </div>
-          <div>
-            <div class="kpi-value">${goalPct}%</div>
-            <div class="progress-track" style="margin:10px 0 8px;">
-              <div class="progress-fill" style="width:${goalPct}%; background: var(--accent-red);"></div>
-            </div>
-            <div style="font-size:12.5px; color:var(--text-muted);">
-              Série active : <strong>${state.streak.count} jour${state.streak.count > 1 ? 's' : ''}</strong>
-            </div>
-          </div>
-        </div>
+      ${!state.settings.dateAdmissibilite ? `<div class="notice"><span>Ajoutez vos dates de concours pour obtenir le compte à rebours et le rythme conseillé.</span><button class="btn btn-sm btn-primary" data-action="go" data-v="settings">Ajouter les dates</button></div>` : ''}
+      ${backupOld ? `<div class="notice"><span>Votre progression n'existe que dans ce navigateur. ${state.lastBackup ? `Dernière sauvegarde : ${frDate(state.lastBackup)}.` : 'Aucune sauvegarde pour le moment.'}</span><button class="btn btn-sm btn-outline" data-action="export">Sauvegarder</button></div>` : ''}
 
-        <div class="card kpi-card">
-          <div class="kpi-head">
-            <div class="kpi-label-group">
-              <span class="kpi-icon navy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span>
-              <span class="kpi-title">Compte à rebours</span>
-            </div>
-            <button class="btn btn-sm btn-outline" id="dash-edit-dates">Dates</button>
-          </div>
-          <div class="countdown-pair">
-            <div class="countdown-box">
-              <div class="countdown-box-label">Admissibilité</div>
-              <div class="kpi-value" style="font-size:22px;">${d1 !== null ? (d1 >= 0 ? `J-${d1}` : 'Passée') : '—'}</div>
-            </div>
-            <div class="countdown-box">
-              <div class="countdown-box-label">Admission</div>
-              <div class="kpi-value kpi-accent" style="font-size:22px;">${d2 !== null ? (d2 >= 0 ? `J-${d2}` : 'Passée') : '—'}</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card kpi-card">
-          <div class="kpi-head">
-            <div class="kpi-label-group">
-              <span class="kpi-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>
-              <span class="kpi-title">À réviser aujourd'hui</span>
-            </div>
-            <span class="nav-badge accent">${due.length}</span>
-          </div>
-          <div>
-            <p style="font-size:13px; color:var(--text-muted); margin:0 0 12px;">
-              ${due.length ? `${due.length} sujet${due.length > 1 ? 's' : ''} en attente de révision espacée (J+1 / J+3 / J+7 / J+21).` : 'Aucune révision espacée en retard. Bravo !'}
-            </p>
-            <button class="btn btn-sm btn-outline" id="dash-go-reviews">Ouvrir la file</button>
-          </div>
-        </div>
+      <div class="section-heading"><h2>Séance du jour</h2><span class="tabular">${done} / ${goal}</span></div>
+      <div class="card today">
+        <div class="today-progress">${bar(Math.min(100, (done / goal) * 100), 'var(--accent-red)')}</div>
+        ${due.length ? `<div class="today-head"><h3>${plural(due.length, 'révision')} en attente</h3><button class="btn btn-sm btn-primary" data-action="go" data-v="reviews">Réviser</button></div>${due.slice(0, 3).map((s) => row(s, { showRub: true, showSpec: false })).join('')}` : ''}
+        ${fresh.length ? `<div class="today-head"><h3>Nouveaux sujets proposés</h3></div>${fresh.map((s) => row(s, { showRub: true, showSpec: false })).join('')}` : ''}
+        ${!due.length && !fresh.length ? `<div class="today-done">${svg(ICON.check)}<div><strong>Séance terminée.</strong><br>Objectif atteint et aucune révision en attente.</div></div>` : ''}
       </div>
 
-      <div class="section-heading">
-        <h2>Progression par phase</h2>
-      </div>
-      <div class="grid-2">
-        <div class="card phase-card" style="--phase-color:#002465" data-jump-phase="admissibilite">
-          <div class="phase-card-top">
-            <span class="phase-pill" style="background:var(--navy-light); color:var(--navy)">Phase 1 · Admissibilité</span>
-            <strong class="tabular" style="font-size:16px; color:var(--navy)">${admiss.pct}%</strong>
-          </div>
-          <div class="progress-track" style="margin-bottom:10px;">
-            <div class="progress-fill" style="width:${admiss.pct}%"></div>
-          </div>
-          <div class="rubrique-footer">
-            <span>Anatomie, Biologie, Médical, Chirurgical</span>
-            <span><strong>${admiss.seen}</strong> / ${admiss.total} vus</span>
-          </div>
-        </div>
+      <div class="section-heading"><h2>Par phase</h2></div>
+      <div class="grid-2">${phaseCard('admissibilite', 'Phase 1 · Admissibilité', 'var(--navy)')}${phaseCard('admission', 'Phase 2 · Admission', 'var(--accent-red)')}</div>
 
-        <div class="card phase-card" style="--phase-color:#C00000" data-jump-phase="admission">
-          <div class="phase-card-top">
-            <span class="phase-pill" style="background:var(--accent-red-soft); color:var(--accent-red)">Phase 2 · Admission</span>
-            <strong class="tabular" style="font-size:16px; color:var(--accent-red)">${adm.pct}%</strong>
-          </div>
-          <div class="progress-track" style="margin-bottom:10px;">
-            <div class="progress-fill" style="width:${adm.pct}%; background:var(--accent-red)"></div>
-          </div>
-          <div class="rubrique-footer">
-            <span>Urgences médicales &amp; chirurgicales</span>
-            <span><strong>${adm.seen}</strong> / ${adm.total} vus</span>
-          </div>
-        </div>
-      </div>
+      <div class="section-heading"><h2>Par rubrique</h2></div>
+      <div class="grid-3">${data.rubriques.map((r) => {
+        const st = stats(data.sujets.filter((s) => s.rubrique === r.id));
+        return `<button class="card rubrique-card" style="${tint(r.couleur)}" data-action="jump" data-phase="${r.phase}" data-rub="${r.id}">
+          <div class="rubrique-title-group"><span class="rubrique-icon-badge">${svg(RUB_ICON[r.id] || ICON.note)}</span><div><div class="rubrique-name">${esc(r.nom)}</div><div class="rubrique-phase-sub">${st.total} sujets</div></div><strong class="rub-pct">${st.pct}%</strong></div>
+          ${bar(st.raw, r.couleur)}
+          <div class="rubrique-footer"><span><strong>${st.counts[3]}</strong> maîtrisés</span><span>${st.seen} / ${st.total} vus</span></div></button>`;
+      }).join('')}</div>
 
-      <div class="section-heading">
-        <h2>Progression par rubrique</h2>
-      </div>
-      <div class="grid-3">
-        ${programme.rubriques.map((rub) => {
-          const st = computeStats(programme.sujets.filter((s) => s.rubrique === rub.id));
-          const icon = RUBRIQUE_ICONS[rub.id] || '';
-          const phaseLabel = rub.phase === 'admissibilite' ? 'Admissibilité' : 'Admission';
-          return `
-            <div class="card rubrique-card" style="--rub-color:${rub.couleur}" data-jump-rubrique="${rub.id}" data-jump-phase="${rub.phase}">
-              <div class="rubrique-card-top">
-                <div class="rubrique-title-group">
-                  <span class="rubrique-icon-badge" style="background:${hexToRgba(rub.couleur, 0.12)}; color:${rub.couleur}">${icon}</span>
-                  <div>
-                    <div class="rubrique-name">${escapeHTML(rub.nom)}</div>
-                    <div class="rubrique-phase-sub">${phaseLabel} · ${st.total} sujets</div>
-                  </div>
-                </div>
-                ${renderMiniRing(st.pct, rub.couleur)}
-              </div>
-              <div class="progress-track">
-                <div class="progress-fill" style="width:${st.pct}%; background:${rub.couleur}"></div>
-              </div>
-              <div class="rubrique-footer">
-                <span><strong>${st.counts[3]}</strong> maîtrisés</span>
-                <span>${st.seen} / ${st.total} vus</span>
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
+      <div class="section-heading"><h2>Activité</h2><span>Meilleure série : ${plural(C.bestStreak(state.log), 'jour')}</span></div>
+      <div class="card">${heatmap()}</div>`;
+    },
 
-    document.getElementById('dash-go-prog').onclick = () => navigateTo('programme');
-    document.getElementById('dash-go-planning').onclick = () => navigateTo('planning');
-    document.getElementById('dash-go-reviews').onclick = () => navigateTo('reviews');
-    document.getElementById('dash-edit-dates').onclick = () => navigateTo('settings');
-    main.querySelectorAll('[data-jump-rubrique]').forEach((el) => {
-      el.onclick = () => {
-        activePhase = el.dataset.jumpPhase;
-        filters.rubrique = el.dataset.jumpRubrique;
-        filters.specialite = 'all';
-        openAccordions.add(el.dataset.jumpRubrique);
-        navigateTo('programme');
+    programme() {
+      const inPhase = data.sujets.filter((s) => phase === 'all' || s.phase === phase);
+      const count = (p) => data.sujets.filter((s) => p === 'all' || s.phase === p).length;
+      const active = Object.entries(filters).filter(([, v]) => v !== 'all' && v !== false).length;
+      const specs = [...new Set(inPhase.filter((s) => filters.rubrique === 'all' || s.rubrique === filters.rubrique).map((s) => s.specialite).filter(Boolean))];
+      const option = (v, l, cur) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
+      const chip = (k, l) => `<button class="filter-chip ${filters[k] ? 'active' : ''}" aria-pressed="${filters[k]}" data-action="chip" data-v="${k}">${l}</button>`;
+      return `
+      ${header('Programme', '<span class="tabular" id="result-count"></span>', segmented('view', view, [['accordion', 'Liste'], ['table', 'Tableau'], ['cards', 'Cartes']]))}
+      <div class="tabs-bar">${segmented('phase', phase, [['all', `Tout ${count('all')}`], ['admissibilite', `Admissibilité ${count('admissibilite')}`], ['admission', `Admission ${count('admission')}`]])}
+        <button class="btn btn-outline filters-toggle" data-action="toggle-filters" aria-expanded="${filtersOpen}">Filtres${active ? ` (${active})` : ''}</button></div>
+      <div class="filters-bar ${filtersOpen ? 'open' : ''}">
+        <select class="filter-select" data-filter="rubrique" aria-label="Rubrique">${option('all', 'Toutes les rubriques', filters.rubrique)}${data.rubriques.filter((r) => phase === 'all' || r.phase === phase).map((r) => option(r.id, r.nom, filters.rubrique)).join('')}</select>
+        ${specs.length ? `<select class="filter-select" data-filter="specialite" aria-label="Spécialité">${option('all', 'Toutes les spécialités', filters.specialite)}${specs.map((sp) => option(sp, sp, filters.specialite)).join('')}</select>` : ''}
+        <select class="filter-select" data-filter="status" aria-label="Niveau">${option('all', 'Tous les niveaux', filters.status)}${STATUS.map((l, i) => option(i, l, filters.status)).join('')}</select>
+        ${chip('fav', '★ Favoris')}${chip('hard', 'Difficiles')}${chip('frequent', 'Fréquents')}${chip('note', 'Avec note')}${chip('due', 'À réviser')}
+        ${active || query ? '<button class="btn btn-sm btn-outline" data-action="reset-filters">Réinitialiser</button>' : ''}
+      </div>
+      <div id="results"></div>`;
+    },
+
+    reviews() {
+      const due = dueList();
+      return header('Révisions', `Révision espacée : ${C.INTERVALS.map((n) => 'J+' + n).join(' · ')}`) + (due.length ? `
+        <p class="hint">Rappelez-vous le sujet de mémoire, ouvrez-le si besoin, puis notez votre rappel.</p>
+        <div class="review-list">${due.map((s) => {
+          const u = user(s.id), r = rub[s.rubrique], late = C.daysBetween(u.nextReview, today());
+          return `<div class="card review-card" style="${tint(r.couleur)}">
+            <button class="subject-main" data-action="open" data-id="${s.id}"><span class="subject-title">${esc(s.titre)}</span>
+              <span class="subject-tags"><span class="mini-tag tint">${esc(r.nom)} ${s.numero}</span>${late > 0 ? `<span class="mini-tag freq">${plural(late, 'jour')} de retard</span>` : ''}</span></button>
+            ${gradeButtons(s.id)}</div>`;
+        }).join('')}</div>` : empty(ICON.check, 'Aucune révision en attente', 'Les sujets que vous marquez « Lu » reviennent ici au bon moment.', '<button class="btn btn-primary" data-action="go" data-v="programme">Ouvrir le programme</button>'))
+        + `<div class="section-heading"><h2>Les 14 prochains jours</h2></div><div class="card">${forecast()}</div>`;
+    },
+
+    draw() {
+      const s = draw.id && byId[draw.id];
+      const option = (v, l, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`;
+      return header('Tirage au sort', 'Un sujet au hasard, comme le jour du concours : exposez-le de mémoire, chrono en marche.') + `
+      <div class="filters-bar open">
+        <select class="filter-select" data-draw="phase" aria-label="Phase">${option('all', 'Toutes les phases', draw.phase)}${data.phases.map((p) => option(p.id, p.nom, draw.phase)).join('')}</select>
+        <select class="filter-select" data-draw="rubrique" aria-label="Rubrique">${option('all', 'Toutes les rubriques', draw.rubrique)}${data.rubriques.filter((r) => draw.phase === 'all' || r.phase === draw.phase).map((r) => option(r.id, r.nom, draw.rubrique)).join('')}</select>
+        <select class="filter-select" data-draw="pool" aria-label="Sujets">${option('all', 'Tous les sujets', draw.pool)}${option('seen', 'Déjà vus', draw.pool)}${option('new', 'Non vus', draw.pool)}${option('hard', 'Difficiles', draw.pool)}${option('frequent', 'Fréquents', draw.pool)}</select>
+      </div>
+      <div class="card draw-card" ${s ? `style="${tint(rub[s.rubrique].couleur)}"` : ''}>
+        ${s ? `<span class="mini-tag tint">${esc(rub[s.rubrique].nom)}${s.specialite ? ' · ' + esc(s.specialite) : ''} · n° ${s.numero}</span>
+          <h2>${esc(s.titre)}</h2>
+          <div class="chrono tabular" id="chrono">00:00</div>
+          ${draw.stopped ? `
+            ${user(s.id).note.trim() ? `<div class="draw-note">${linkify(user(s.id).note)}</div>` : '<p class="hint">Aucune note pour ce sujet.</p>'}
+            <p class="hint">Comment s'est passé votre exposé ?</p>${gradeButtons(s.id)}
+            <div class="draw-actions"><button class="btn btn-primary" data-action="draw">Sujet suivant</button><button class="btn btn-outline" data-action="open" data-id="${s.id}">Ouvrir la fiche</button></div>`
+          : `<div class="draw-actions"><button class="btn btn-primary" data-action="stop">J'ai terminé</button><button class="btn btn-outline" data-action="draw">Passer</button></div>`}`
+        : `<h2>Prêt ?</h2><p class="hint">Choisissez le périmètre ci-dessus puis tirez un sujet.</p><div class="draw-actions"><button class="btn btn-primary btn-lg" data-action="draw">Tirer un sujet</button></div>`}
+      </div>`;
+    },
+
+    bookmarks() {
+      const list = data.sujets.filter((s) => {
+        const u = user(s.id);
+        return bookmarkTab === 'note' ? u.note.trim() : u[bookmarkTab];
+      });
+      return header('Mes listes', 'Favoris, sujets difficiles, fréquents au concours et notes.', segmented('bm', bookmarkTab, [['fav', 'Favoris'], ['hard', 'Difficiles'], ['frequent', 'Fréquents'], ['note', 'Notes']]))
+        + (list.length ? `<div class="accordion-group">${list.map((s) => row(s, { showRub: true })).join('')}</div>`
+          : empty(ICON.star, 'Liste vide', 'Marquez des sujets depuis le programme ou leur fiche.'));
+    },
+
+    planning() {
+      const t = today();
+      const phaseCard = (p, label, date) => {
+        const list = data.sujets.filter((s) => s.phase === p);
+        const st = stats(list);
+        const plan = C.pace(st.counts[0], t, date);
+        let body;
+        if (!plan) body = `<p class="hint">Date non renseignée.</p><button class="btn btn-primary btn-sm" data-action="go" data-v="settings">Définir la date</button>`;
+        else if (plan.days <= 0) body = `<p class="hint">La date du ${frDate(date)} est ${plan.days === 0 ? 'aujourd\'hui. Bon courage !' : 'passée.'}</p>`;
+        else body = `<div class="kpi-value">${plan.perDay} <small>nouveaux sujets / jour</small></div>
+          <p class="hint">${st.counts[0]} non vus, ${plan.days} jours avant le ${frDate(date)}. Calcul sur ${plan.studyDays} jours : le dernier cinquième reste aux révisions.</p>
+          ${plan.perDay > state.settings.dailyGoal ? `<button class="btn btn-outline btn-sm" data-action="set-goal" data-v="${Math.min(100, plan.perDay)}">Passer mon objectif à ${Math.min(100, plan.perDay)} / jour</button>` : ''}`;
+        return `<div class="card"><h3>${label}</h3>${body}</div>`;
       };
-    });
-    main.querySelectorAll('.phase-card').forEach((el) => {
-      el.onclick = () => {
-        activePhase = el.dataset.jumpPhase;
-        filters.rubrique = 'all';
-        filters.specialite = 'all';
-        navigateTo('programme');
-      };
-    });
-  }
+      const unseen = stats(data.sujets).counts[0];
+      const goal = state.settings.dailyGoal;
+      return header('Planning', 'Calculé à partir de vos dates et de votre progression.') + `
+      <div class="grid-2">${phaseCard('admissibilite', 'Admissibilité', state.settings.dateAdmissibilite)}${phaseCard('admission', 'Admission', state.settings.dateAdmission)}</div>
+      <div class="card" style="margin-top:16px"><h3>À votre objectif de ${goal} / jour</h3>
+        <p class="hint">${unseen ? `Premier passage des ${unseen} sujets restants terminé vers le <strong>${frDate(C.addDays(t, Math.ceil(unseen / goal)))}</strong> (les révisions du jour comptent aussi dans l'objectif : prévoyez une marge).` : 'Tous les sujets ont été vus au moins une fois.'}</p></div>
+      <div class="section-heading"><h2>Reste à voir</h2></div>
+      <div class="card">${data.rubriques.map((r) => {
+        const st = stats(data.sujets.filter((s) => s.rubrique === r.id));
+        return `<div class="plan-row"><span class="rubrique-dot" style="background:${r.couleur}"></span><strong>${esc(r.nom)}</strong><span class="tabular">${st.counts[0]} / ${st.total}</span>${bar((st.seen / st.total) * 100, r.couleur)}</div>`;
+      }).join('')}</div>`;
+    },
 
-  function renderProgramme() {
-    const main = document.getElementById('app-main');
-    const rubMap = getRubriqueMap();
-    const list = getFilteredSujets();
-
-    const availableSpecs = Array.from(
-      new Set(
-        programme.sujets
-          .filter((s) => (activePhase === 'all' || s.phase === activePhase) && (filters.rubrique === 'all' || s.rubrique === filters.rubrique))
-          .map((s) => s.specialite)
-          .filter(Boolean)
-      )
-    );
-
-    main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Programme</h1>
-          <p class="page-subtitle tabular">${list.length} sujet${list.length > 1 ? 's' : ''} affiché${list.length > 1 ? 's' : ''} sur ${programme.sujets.length}</p>
-        </div>
-        <div class="segmented" aria-label="Mode d'affichage">
-          <button class="seg-btn ${activeView === 'accordion' ? 'active' : ''}" data-view="accordion">Accordéon</button>
-          <button class="seg-btn ${activeView === 'table' ? 'active' : ''}" data-view="table">Tableau</button>
-          <button class="seg-btn ${activeView === 'cards' ? 'active' : ''}" data-view="cards">Cartes</button>
-        </div>
+    settings() {
+      const s = state.settings;
+      const select = (key, opts) => `<select class="form-input" id="set-${key}" data-setting="${key}">${opts.map(([v, l]) => `<option value="${v}" ${s[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+      const line = (title, sub, control, id) => `<div class="form-row"><div><label ${id ? `for="${id}"` : ''}><strong>${title}</strong></label>${sub ? `<div class="form-sub">${sub}</div>` : ''}</div>${control}</div>`;
+      return header('Réglages', 'Tout reste dans votre navigateur. Aucun compte, aucun serveur.') + `
+      <div class="card">
+        ${line('Date d\'admissibilité', '', `<input type="date" class="form-input" id="set-dateAdmissibilite" data-setting="dateAdmissibilite" value="${s.dateAdmissibilite}">`, 'set-dateAdmissibilite')}
+        ${line('Date d\'admission', '', `<input type="date" class="form-input" id="set-dateAdmission" data-setting="dateAdmission" value="${s.dateAdmission}">`, 'set-dateAdmission')}
+        ${line('Objectif quotidien', 'Sujets travaillés par jour', `<input type="number" class="form-input" id="set-dailyGoal" data-setting="dailyGoal" min="1" max="100" value="${s.dailyGoal}">`, 'set-dailyGoal')}
+        ${line('Thème', '', select('theme', [['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Système']]), 'set-theme')}
+        ${line('Vue du programme', '', select('defaultView', [['accordion', 'Liste'], ['table', 'Tableau'], ['cards', 'Cartes']]), 'set-defaultView')}
       </div>
-
-      <div class="tabs-bar">
-        <div class="segmented" aria-label="Phase">
-          <button class="seg-btn ${activePhase === 'all' ? 'active' : ''}" data-phase="all">Tout (437)</button>
-          <button class="seg-btn ${activePhase === 'admissibilite' ? 'active' : ''}" data-phase="admissibilite">Admissibilité (337)</button>
-          <button class="seg-btn ${activePhase === 'admission' ? 'active' : ''}" data-phase="admission">Admission (100)</button>
-        </div>
+      <div class="card" style="margin-top:16px">
+        ${line('Sauvegarder', state.lastBackup ? `Dernière sauvegarde : ${frDate(state.lastBackup)}` : 'Fichier JSON avec progression et notes', '<button class="btn btn-primary" data-action="export">Exporter</button>')}
+        ${line('Fusionner une sauvegarde', 'Pour passer du téléphone à l\'ordinateur : la modification la plus récente de chaque sujet est gardée.', '<button class="btn btn-outline" data-action="import" data-v="merge">Fusionner</button>')}
+        ${line('Restaurer une sauvegarde', 'Remplace tout ce qui est sur cet appareil.', '<button class="btn btn-outline" data-action="import" data-v="replace">Restaurer</button>')}
+        ${line('Tableur', 'Liste des sujets avec niveaux et notes (CSV)', '<button class="btn btn-outline" data-action="csv">Télécharger</button>')}
+        ${line('Programme officiel', 'PDF de la commission pédagogique', '<a class="btn btn-outline" href="Programme-concours-internat-residanat-Decembre-2026-VF.pdf" target="_blank" rel="noopener">Ouvrir le PDF</a>')}
+        ${line('Remise à zéro', 'Efface progression et notes', '<button class="btn btn-danger" data-action="reset">Tout effacer</button>')}
+        <input type="file" id="import-file" accept="application/json,.json" class="hidden">
       </div>
+      <div class="card shortcuts" style="margin-top:16px"><h3>Raccourcis clavier</h3>
+        <p><kbd>/</kbd> rechercher · dans une fiche : <kbd>0</kbd>–<kbd>3</kbd> niveau, <kbd>F</kbd> favori, <kbd>D</kbd> difficile, <kbd>←</kbd> <kbd>→</kbd> sujet précédent / suivant, <kbd>Échap</kbd> fermer</p></div>`;
+    },
+  };
 
-      <div class="filters-bar">
-        <select id="filter-rubrique" class="filter-select" aria-label="Filtrer par rubrique">
-          <option value="all">Toutes les rubriques</option>
-          ${programme.rubriques
-            .filter((r) => activePhase === 'all' || r.phase === activePhase)
-            .map((r) => `<option value="${r.id}" ${filters.rubrique === r.id ? 'selected' : ''}>${escapeHTML(r.nom)}</option>`)
-            .join('')}
-        </select>
+  const gradeButtons = (id) => {
+    const u = user(id);
+    return `<div class="grades">${GRADES.map((g, i) => {
+      const p = C.planReview(u, i, today(), examFor(byId[id]));
+      const n = C.daysBetween(today(), p.nextReview);
+      return `<button class="grade grade-${i}" data-action="grade" data-id="${id}" data-v="${i}"><strong>${g}</strong><small>J+${n}</small></button>`;
+    }).join('')}</div>`;
+  };
 
-        ${availableSpecs.length ? `
-          <select id="filter-spec" class="filter-select" aria-label="Filtrer par spécialité">
-            <option value="all">Toutes les spécialités</option>
-            ${availableSpecs.map((sp) => `<option value="${escapeHTML(sp)}" ${filters.specialite === sp ? 'selected' : ''}>${escapeHTML(sp)}</option>`).join('')}
-          </select>
-        ` : ''}
+  const linkify = (text) => esc(text).replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
 
-        <select id="filter-status" class="filter-select" aria-label="Filtrer par niveau">
-          <option value="all">Tous les niveaux</option>
-          ${STATUS_LABELS.map((lbl, idx) => `<option value="${idx}" ${filters.status === String(idx) ? 'selected' : ''}>${lbl}</option>`).join('')}
-        </select>
-
-        <button class="filter-chip ${filters.onlyFav ? 'active' : ''}" id="chip-fav">★ Favoris</button>
-        <button class="filter-chip ${filters.onlyHard ? 'active' : ''}" id="chip-hard">Difficiles</button>
-        <button class="filter-chip ${filters.onlyFrequent ? 'active' : ''}" id="chip-freq">Fréquents</button>
-        <button class="filter-chip ${filters.onlyNotes ? 'active' : ''}" id="chip-notes">Avec note</button>
-        <button class="btn btn-sm btn-outline" id="btn-reset-filters" style="margin-left:auto;">Réinitialiser</button>
-      </div>
-
-      <div id="programme-content"></div>
-    `;
-
-    main.querySelectorAll('[data-view]').forEach((b) => {
-      b.onclick = () => { activeView = b.dataset.view; renderProgramme(); };
-    });
-    main.querySelectorAll('[data-phase]').forEach((b) => {
-      b.onclick = () => {
-        activePhase = b.dataset.phase;
-        filters.rubrique = 'all';
-        filters.specialite = 'all';
-        renderProgramme();
-      };
-    });
-    document.getElementById('filter-rubrique').onchange = (e) => {
-      filters.rubrique = e.target.value;
-      filters.specialite = 'all';
-      renderProgramme();
-    };
-    const specEl = document.getElementById('filter-spec');
-    if (specEl) specEl.onchange = (e) => { filters.specialite = e.target.value; renderProgramme(); };
-    document.getElementById('filter-status').onchange = (e) => { filters.status = e.target.value; renderProgramme(); };
-    document.getElementById('chip-fav').onclick = () => { filters.onlyFav = !filters.onlyFav; renderProgramme(); };
-    document.getElementById('chip-hard').onclick = () => { filters.onlyHard = !filters.onlyHard; renderProgramme(); };
-    document.getElementById('chip-freq').onclick = () => { filters.onlyFrequent = !filters.onlyFrequent; renderProgramme(); };
-    document.getElementById('chip-notes').onclick = () => { filters.onlyNotes = !filters.onlyNotes; renderProgramme(); };
-    document.getElementById('btn-reset-filters').onclick = () => {
-      filters = { rubrique: 'all', specialite: 'all', status: 'all', onlyFav: false, onlyHard: false, onlyFrequent: false, onlyNotes: false };
-      searchQuery = '';
-      document.getElementById('global-search').value = '';
-      document.getElementById('clear-search').classList.add('hidden');
-      renderProgramme();
-    };
-
-    const container = document.getElementById('programme-content');
+  // ---------- Résultats du programme ----------
+  function renderResults() {
+    const box = $('#results');
+    if (!box) return;
+    const list = data.sujets.filter(matches);
+    $('#result-count').textContent = `${plural(list.length, 'sujet')} sur ${data.sujets.length}`;
     if (!list.length) {
-      container.innerHTML = `
-        <div class="card empty-state">
-          <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div>
-          <h3>Aucun sujet trouvé</h3>
-          <p>Essayez d'élargir vos filtres ou de modifier votre recherche.</p>
-        </div>
-      `;
+      box.innerHTML = empty(ICON.search, 'Aucun sujet trouvé', 'Élargissez la recherche ou les filtres.', '<button class="btn btn-outline" data-action="reset-filters">Tout réinitialiser</button>');
       return;
     }
-
-    if (activeView === 'accordion') {
-      const groupedByRub = {};
-      list.forEach((s) => { (groupedByRub[s.rubrique] = groupedByRub[s.rubrique] || []).push(s); });
-
-      container.innerHTML = programme.rubriques
-        .filter((r) => groupedByRub[r.id])
-        .map((r) => {
-          const rList = groupedByRub[r.id];
-          const st = computeStats(rList);
-          const isOpen = searchQuery.trim() || filters.rubrique !== 'all' || openAccordions.has(r.id);
-
-          let bodyHTML = '';
-          const hasSpecs = rList.some((s) => s.specialite);
-          if (hasSpecs) {
-            const bySpec = new Map();
-            rList.forEach((s) => {
-              const sp = s.specialite || 'Général';
-              if (!bySpec.has(sp)) bySpec.set(sp, []);
-              bySpec.get(sp).push(s);
-            });
-            for (const [spName, spList] of bySpec.entries()) {
-              const spSt = computeStats(spList);
-              bodyHTML += `<div class="spec-subheader"><span>${escapeHTML(spName)}</span><span class="tabular">${spSt.seen}/${spSt.total} · ${spSt.pct}%</span></div>`;
-              bodyHTML += spList.map((s) => renderSubjectRow(s, rubMap)).join('');
+    const narrowed = !!query.trim() || filters.rubrique !== 'all' || Object.entries(filters).some(([k, v]) => k !== 'rubrique' && v !== 'all' && v !== false);
+    if (view === 'accordion') {
+      box.innerHTML = data.rubriques.map((r) => {
+        const items = list.filter((s) => s.rubrique === r.id);
+        if (!items.length) return '';
+        const st = stats(items);
+        const isOpen = narrowed || open.has(r.id);
+        let body = '';
+        if (isOpen) {
+          // Seules les rubriques ouvertes sont construites (rapide sur téléphone)
+          let spec = null;
+          items.forEach((s) => {
+            if (s.specialite && s.specialite !== spec) {
+              spec = s.specialite;
+              const part = items.filter((x) => x.specialite === spec);
+              const unseen = part.filter((x) => user(x.id).status === 0).length;
+              body += `<div class="spec-subheader"><span>${esc(spec)} <small class="tabular">${part.length - unseen}/${part.length}</small></span>${unseen ? `<button data-action="bulk" data-rub="${r.id}" data-v="${esc(spec)}">Marquer « Lu »</button>` : ''}</div>`;
             }
-          } else {
-            bodyHTML = rList.map((s) => renderSubjectRow(s, rubMap)).join('');
-          }
-
-          return `
-            <section class="accordion-group ${isOpen ? 'open' : ''}" data-rub="${r.id}">
-              <button class="accordion-header" data-action="toggle-accordion" data-rub="${r.id}">
-                <div class="accordion-title-wrap">
-                  <span class="rubrique-icon-badge" style="width:32px; height:32px; border-radius:9px; background:${hexToRgba(r.couleur, 0.12)}; color:${r.couleur}">${RUBRIQUE_ICONS[r.id] || ''}</span>
-                  <span class="accordion-title">${escapeHTML(r.nom)}</span>
-                </div>
-                <div class="accordion-meta">
-                  <div class="accordion-mini-bar"><div class="accordion-mini-fill" style="width:${st.pct}%; background:${r.couleur}"></div></div>
-                  <span class="rubrique-count">${st.seen}/${st.total} · ${st.pct}%</span>
-                  <svg class="accordion-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-                </div>
-              </button>
-              <div class="accordion-body">${bodyHTML}</div>
-            </section>
-          `;
-        })
-        .join('');
-    } else if (activeView === 'table') {
-      container.innerHTML = `
-        <div class="table-wrap">
-          <table class="compact-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Sujet</th>
-                <th>Rubrique / Spécialité</th>
-                <th>Statut</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${list.map((s) => {
-                const u = getUserSujet(s.id);
-                const r = rubMap[s.rubrique];
-                return `
-                  <tr>
-                    <td><strong class="tabular" style="color:${r.couleur}">#${s.numero}</strong></td>
-                    <td style="cursor:pointer; font-weight:500;" data-action="open-modal" data-id="${s.id}">${escapeHTML(s.titre)}</td>
-                    <td><span class="mini-tag" style="color:${r.couleur}; background:${hexToRgba(r.couleur, 0.1)}">${escapeHTML(r.nom)}</span> ${s.specialite ? `<span class="mini-tag">${escapeHTML(s.specialite)}</span>` : ''}</td>
-                    <td>${renderStatusPill(s.id, u.status)}</td>
-                  </tr>
-                `;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
-      `;
-    } else {
-      container.innerHTML = `
-        <div class="cards-grid">
-          ${list.map((s) => {
-            const u = getUserSujet(s.id);
-            const r = rubMap[s.rubrique];
-            return `
-              <div class="subject-card" style="--card-accent:${r.couleur}">
-                <div>
-                  <div class="subject-card-top">
-                    <span class="mini-tag tabular" style="color:${r.couleur}; background:${hexToRgba(r.couleur, 0.1)}">${escapeHTML(r.nom)} #${s.numero}</span>
-                    ${renderStatusPill(s.id, u.status)}
-                  </div>
-                  <div class="subject-card-title" data-action="open-modal" data-id="${s.id}">${escapeHTML(s.titre)}</div>
-                </div>
-                <div class="subject-card-footer">
-                  <span style="font-size:12px; color:var(--text-muted); font-weight:500;">${escapeHTML(s.specialite || '')}</span>
-                  <div class="subject-actions">
-                    <button class="icon-toggle ${u.fav ? 'active-fav' : ''}" data-action="toggle-fav" data-id="${s.id}" title="Favori">
-                      <svg viewBox="0 0 24 24" fill="${u.fav ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-                    </button>
-                    <button class="icon-toggle ${u.hard ? 'active-hard' : ''}" data-action="toggle-hard" data-id="${s.id}" title="Difficile">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `;
-    }
-  }
-
-  function renderReviews() {
-    const main = document.getElementById('app-main');
-    const rubMap = getRubriqueMap();
-    const due = getDueReviews();
-
-    main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">À réviser aujourd'hui</h1>
-          <p class="page-subtitle">Révision espacée automatique (J+1 → J+3 → J+7 → J+21)</p>
-        </div>
-      </div>
-      ${due.length === 0 ? `
-        <div class="card empty-state">
-          <div class="empty-icon" style="background:#DCFCE7; color:#15803D;">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg>
-          </div>
-          <h3>Tout est à jour !</h3>
-          <p>Aucun sujet n'est dû pour aujourd'hui. Continuez votre progression dans le programme.</p>
-          <button class="btn btn-primary" id="rev-go-prog">Aller au programme</button>
-        </div>
-      ` : `
-        <div class="accordion-group open">
-          ${due.map((s) => {
-            const u = getUserSujet(s.id);
-            const r = rubMap[s.rubrique];
-            const interval = SRS_INTERVALS[Math.min(u.reviewStep || 0, SRS_INTERVALS.length - 1)];
-            return `
-              <div class="subject-row">
-                <span class="subject-num" style="color:${r.couleur}; background:${hexToRgba(r.couleur, 0.11)}">#${s.numero}</span>
-                <div class="subject-main" data-action="open-modal" data-id="${s.id}">
-                  <div class="subject-title">${escapeHTML(s.titre)}</div>
-                  <div class="subject-tags">
-                    <span class="mini-tag">${escapeHTML(r.nom)}</span>
-                    <span class="mini-tag linked">Prochain palier : J+${interval}</span>
-                  </div>
-                </div>
-                <div class="subject-actions">
-                  ${renderStatusPill(s.id, u.status)}
-                  <button class="btn btn-sm btn-primary" data-action="srs-done" data-id="${s.id}">Révisé</button>
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `}
-    `;
-    const btn = document.getElementById('rev-go-prog');
-    if (btn) btn.onclick = () => navigateTo('programme');
-  }
-
-  function renderBookmarks() {
-    const main = document.getElementById('app-main');
-    const rubMap = getRubriqueMap();
-    const list = programme.sujets.filter((s) => {
-      const u = getUserSujet(s.id);
-      if (bookmarkTab === 'fav') return u.fav;
-      if (bookmarkTab === 'hard') return u.hard;
-      return u.frequent;
-    });
-
-    main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Favoris &amp; Difficiles</h1>
-          <p class="page-subtitle">Retrouvez vos sujets prioritaires et vos fiches à retravailler.</p>
-        </div>
-        <div class="segmented">
-          <button class="seg-btn ${bookmarkTab === 'fav' ? 'active' : ''}" data-bm="fav">Favoris</button>
-          <button class="seg-btn ${bookmarkTab === 'hard' ? 'active' : ''}" data-bm="hard">Difficiles</button>
-          <button class="seg-btn ${bookmarkTab === 'freq' ? 'active' : ''}" data-bm="freq">Fréquents</button>
-        </div>
-      </div>
-      ${list.length === 0 ? `
-        <div class="card empty-state">
-          <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></div>
-          <h3>Aucun sujet dans cette liste</h3>
-          <p>Marquez des sujets comme favoris, difficiles ou fréquents depuis le programme.</p>
-        </div>
-      ` : `
-        <div class="accordion-group open">
-          ${list.map((s) => renderSubjectRow(s, rubMap)).join('')}
-        </div>
-      `}
-    `;
-    main.querySelectorAll('[data-bm]').forEach((b) => {
-      b.onclick = () => { bookmarkTab = b.dataset.bm; renderBookmarks(); };
-    });
-  }
-
-  function renderPlanning() {
-    const main = document.getElementById('app-main');
-    const today = todayISO();
-    const dAdmiss = state.settings.dateAdmissibilite;
-    const daysLeft = dAdmiss ? daysBetween(today, dAdmiss) : null;
-    const remaining = programme.sujets.filter((s) => getUserSujet(s.id).status < 3).length;
-    const goal = state.settings.dailyGoal || 5;
-    const perDay = daysLeft && daysLeft > 0 ? Math.ceil(remaining / daysLeft) : null;
-
-    main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Planning automatique</h1>
-          <p class="page-subtitle">Calculé selon votre objectif quotidien et la date de votre concours.</p>
-        </div>
-      </div>
-
-      <div class="grid-2" style="margin-bottom:20px;">
-        <div class="card">
-          <h3 style="margin-bottom:10px; font-size:15px;">Rythme recommandé avant l'admissibilité</h3>
-          ${daysLeft !== null && daysLeft > 0 ? `
-            <div class="kpi-value">${perDay} sujets / jour</div>
-            <p style="color:var(--text-muted); margin:10px 0 0; font-size:13.5px;">
-              Il vous reste <strong>${remaining} sujets</strong> non maîtrisés et <strong>${daysLeft} jours</strong> avant le ${dAdmiss}.
-            </p>
-          ` : `
-            <p style="color:var(--text-muted); margin:0 0 14px; font-size:13.5px;">Renseignez votre date d'admissibilité dans les paramètres pour générer votre rythme quotidien.</p>
-            <button class="btn btn-primary btn-sm" id="plan-go-settings">Définir les dates</button>
-          `}
-        </div>
-
-        <div class="card">
-          <h3 style="margin-bottom:10px; font-size:15px;">Estimation au rythme actuel (${goal} / jour)</h3>
-          <div class="kpi-value kpi-accent">${Math.ceil(remaining / goal)} jours</div>
-          <p style="color:var(--text-muted); margin:10px 0 0; font-size:13.5px;">
-            Pour maîtriser les ${remaining} sujets restants à raison de ${goal} sujets par jour.
-          </p>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 style="margin-bottom:14px; font-size:16px;">Reste à maîtriser par rubrique</h3>
-        ${programme.rubriques.map((r) => {
-          const rList = programme.sujets.filter((s) => s.rubrique === r.id);
-          const rem = rList.filter((s) => getUserSujet(s.id).status < 3).length;
-          const pctDone = rList.length ? Math.round(((rList.length - rem) / rList.length) * 100) : 0;
-          return `
-            <div class="form-row">
-              <div style="display:flex; align-items:center; gap:10px; min-width:200px;">
-                <span class="rubrique-dot" style="background:${r.couleur}"></span>
-                <strong>${escapeHTML(r.nom)}</strong>
-              </div>
-              <div style="flex:1; max-width:280px;">
-                <div class="progress-track"><div class="progress-fill" style="width:${pctDone}%; background:${r.couleur}"></div></div>
-              </div>
-              <span class="tabular" style="color:var(--text-muted); font-size:13px; font-weight:600; min-width:110px; text-align:right;">${rem} restants / ${rList.length}</span>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-    const btn = document.getElementById('plan-go-settings');
-    if (btn) btn.onclick = () => navigateTo('settings');
-  }
-
-  function renderSettings() {
-    const main = document.getElementById('app-main');
-    main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Paramètres &amp; Sauvegarde</h1>
-          <p class="page-subtitle">Toutes vos données restent stockées localement dans votre navigateur.</p>
-        </div>
-      </div>
-
-      <div class="card" style="margin-bottom:18px;">
-        <h3 style="margin-bottom:10px; font-size:16px;">Apparence &amp; Objectifs</h3>
-        <div class="form-row">
-          <div>
-            <strong>Thème</strong>
-            <div style="font-size:12.5px; color:var(--text-muted);">Clair par défaut, sombre ou automatique selon le système</div>
-          </div>
-          <select id="set-theme" class="form-input">
-            <option value="light" ${state.settings.theme === 'light' ? 'selected' : ''}>Clair (par défaut)</option>
-            <option value="dark" ${state.settings.theme === 'dark' ? 'selected' : ''}>Sombre</option>
-            <option value="auto" ${state.settings.theme === 'auto' ? 'selected' : ''}>Système (Auto)</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <div><strong>Vue par défaut du programme</strong></div>
-          <select id="set-view" class="form-input">
-            <option value="accordion" ${state.settings.defaultView === 'accordion' ? 'selected' : ''}>Accordéon</option>
-            <option value="table" ${state.settings.defaultView === 'table' ? 'selected' : ''}>Tableau compact</option>
-            <option value="cards" ${state.settings.defaultView === 'cards' ? 'selected' : ''}>Grille de cartes</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <div><strong>Objectif quotidien (sujets / jour)</strong></div>
-          <input type="number" id="set-goal" class="form-input" min="1" max="50" value="${state.settings.dailyGoal}">
-        </div>
-        <div class="form-row">
-          <div><strong>Date d'admissibilité</strong></div>
-          <input type="date" id="set-date-admiss" class="form-input" value="${state.settings.dateAdmissibilite}">
-        </div>
-        <div class="form-row">
-          <div><strong>Date d'admission</strong></div>
-          <input type="date" id="set-date-adm" class="form-input" value="${state.settings.dateAdmission}">
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 style="margin-bottom:10px; font-size:16px;">Sauvegarde JSON &amp; Réinitialisation</h3>
-        <div class="form-row">
-          <div>
-            <strong>Exporter mes données</strong>
-            <div style="font-size:12.5px; color:var(--text-muted);">Télécharge un fichier JSON contenant votre progression et vos notes.</div>
-          </div>
-          <button class="btn btn-primary" id="btn-export-json">Exporter JSON</button>
-        </div>
-        <div class="form-row">
-          <div>
-            <strong>Importer une sauvegarde</strong>
-            <div style="font-size:12.5px; color:var(--text-muted);">Restaure votre progression depuis un fichier JSON exporté.</div>
-          </div>
-          <div>
-            <input type="file" id="input-import-json" accept="application/json" class="hidden">
-            <button class="btn btn-outline" id="btn-import-json">Importer JSON</button>
-          </div>
-        </div>
-        <div class="form-row">
-          <div>
-            <strong>Remise à zéro</strong>
-            <div style="font-size:12.5px; color:var(--text-muted);">Efface toute votre progression locale.</div>
-          </div>
-          <button class="btn btn-danger" id="btn-reset-all">Tout effacer</button>
-        </div>
-      </div>
-    `;
-
-    document.getElementById('set-theme').onchange = (e) => {
-      state.settings.theme = e.target.value;
-      saveState();
-      applyTheme();
-    };
-    document.getElementById('set-view').onchange = (e) => {
-      state.settings.defaultView = e.target.value;
-      activeView = e.target.value;
-      saveState();
-    };
-    document.getElementById('set-goal').onchange = (e) => {
-      state.settings.dailyGoal = Math.max(1, Number(e.target.value) || 5);
-      saveState();
-    };
-    document.getElementById('set-date-admiss').onchange = (e) => {
-      state.settings.dateAdmissibilite = e.target.value;
-      saveState();
-      showToast('Date enregistrée');
-    };
-    document.getElementById('set-date-adm').onchange = (e) => {
-      state.settings.dateAdmission = e.target.value;
-      saveState();
-      showToast('Date enregistrée');
-    };
-
-    document.getElementById('btn-export-json').onclick = () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `internat-sauvegarde-${todayISO()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast('Sauvegarde exportée');
-    };
-
-    document.getElementById('btn-import-json').onclick = () => document.getElementById('input-import-json').click();
-    document.getElementById('input-import-json').onchange = (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(reader.result);
-          if (!parsed || typeof parsed.sujets !== 'object') throw new Error('Format invalide');
-          state = { ...defaultState(), ...parsed };
-          saveState();
-          applyTheme();
-          updateGlobalBadges();
-          showToast('Sauvegarde restaurée avec succès');
-          renderSettings();
-        } catch {
-          showToast('Fichier JSON invalide');
+            body += row(s, { showSpec: false });
+          });
         }
-      };
-      reader.readAsText(file);
-    };
-
-    document.getElementById('btn-reset-all').onclick = () => {
-      if (confirm('Voulez-vous vraiment effacer toute votre progression et vos notes ?')) {
-        state = defaultState();
-        saveState();
-        applyTheme();
-        updateGlobalBadges();
-        showToast('Données réinitialisées');
-        renderSettings();
-      }
-    };
-  }
-
-  // --- Modal ---
-  function openModal(id) {
-    const s = programme.sujets.find((x) => x.id === id);
-    if (!s) return;
-    activeModalId = id;
-    const u = getUserSujet(id);
-    const rubMap = getRubriqueMap();
-    const r = rubMap[s.rubrique];
-
-    document.getElementById('modal-accent-bar').style.background = r.couleur;
-    document.getElementById('modal-badges').innerHTML = `
-      <span class="mini-tag tabular" style="color:${r.couleur}; background:${hexToRgba(r.couleur, 0.12)}">${escapeHTML(r.nom)} #${s.numero}</span>
-      ${s.specialite ? `<span class="mini-tag">${escapeHTML(s.specialite)}</span>` : ''}
-    `;
-    document.getElementById('modal-title').textContent = s.titre;
-
-    document.querySelectorAll('#modal-status-selector .status-opt').forEach((btn) => {
-      btn.classList.toggle('active', Number(btn.dataset.status) === u.status);
-    });
-    document.getElementById('modal-toggle-fav').classList.toggle('active', u.fav);
-    document.getElementById('modal-toggle-hard').classList.toggle('active', u.hard);
-    document.getElementById('modal-toggle-frequent').classList.toggle('active', u.frequent);
-    document.getElementById('modal-note').value = u.note || '';
-    document.getElementById('note-saved-hint').textContent = 'Sauvegarde auto';
-
-    const srsInfo = u.nextReview
-      ? `Prochaine révision : ${u.nextReview} (palier J+${SRS_INTERVALS[Math.min(u.reviewStep || 0, 3)]})`
-      : 'Passez le sujet à « Lu » pour activer la révision espacée.';
-    document.getElementById('modal-srs-info').textContent = srsInfo;
-
-    const linkedSec = document.getElementById('modal-linked-section');
-    const linkedList = document.getElementById('modal-linked-list');
-    if (s.lies && s.lies.length) {
-      linkedSec.classList.remove('hidden');
-      linkedList.innerHTML = s.lies
-        .map((lid) => {
-          const ls = programme.sujets.find((x) => x.id === lid);
-          if (!ls) return '';
-          const lr = rubMap[ls.rubrique];
-          return `<button class="linked-item" data-open-linked="${ls.id}"><span>${escapeHTML(ls.titre)}</span><span class="mini-tag" style="color:${lr.couleur}; background:${hexToRgba(lr.couleur, 0.12)}">${escapeHTML(lr.nom)}</span></button>`;
-        })
-        .join('');
+        return `<section class="accordion-group ${isOpen ? 'open' : ''}" style="${tint(r.couleur)}">
+          <button class="accordion-header" data-action="accordion" data-rub="${r.id}" aria-expanded="${isOpen}">
+            <span class="accordion-title-wrap"><span class="rubrique-icon-badge sm">${svg(RUB_ICON[r.id] || ICON.note)}</span><span class="accordion-title">${esc(r.nom)}</span></span>
+            <span class="accordion-meta"><span class="accordion-mini-bar"><span class="accordion-mini-fill" style="width:${st.raw}%;background:${r.couleur}"></span></span><span class="rubrique-count">${st.seen}/${st.total}</span><span class="accordion-chevron">${svg(ICON.chevron)}</span></span>
+          </button><div class="accordion-body">${body}</div></section>`;
+      }).join('');
+    } else if (view === 'table') {
+      box.innerHTML = `<div class="table-wrap"><table class="compact-table"><thead><tr><th>#</th><th>Sujet</th><th>Rubrique</th><th>Niveau</th></tr></thead><tbody>${list.map((s) => `<tr data-row="${s.id}" style="${tint(rub[s.rubrique].couleur)}"><td class="subject-num">${s.numero}</td><td><button class="link-title" data-action="open" data-id="${s.id}">${highlight(s.titre)}</button></td><td><span class="mini-tag tint">${esc(rub[s.rubrique].nom)}</span> ${s.specialite ? `<span class="mini-tag">${esc(s.specialite)}</span>` : ''}</td><td>${pill(s.id)}</td></tr>`).join('')}</tbody></table></div>`;
     } else {
-      linkedSec.classList.add('hidden');
+      box.innerHTML = `<div class="cards-grid">${list.map((s) => `<div class="subject-card" data-row="${s.id}" style="${tint(rub[s.rubrique].couleur)}"><div><div class="subject-card-top"><span class="mini-tag tint">${esc(rub[s.rubrique].nom)} ${s.numero}</span>${pill(s.id)}</div><button class="subject-card-title link-title" data-action="open" data-id="${s.id}">${highlight(s.titre)}</button></div><div class="subject-card-footer"><span class="form-sub">${esc(s.specialite || '')}</span><div class="subject-actions">${toggles(s.id)}</div></div></div>`).join('')}</div>`;
     }
-
-    document.getElementById('subject-modal').classList.remove('hidden');
   }
 
-  function closeModal() {
-    document.getElementById('subject-modal').classList.add('hidden');
-    activeModalId = null;
+  // ---------- Rendu ----------
+  function updateChrome() {
+    const all = stats(data.sujets);
+    $('#sidebar-pct').textContent = `${all.pct}%`;
+    $('#sidebar-progress-fill').style.width = `${all.raw}%`;
+    $('#sidebar-sub').textContent = `${all.counts[3]} maîtrisés · ${all.seen}/${all.total} vus`;
+    const due = dueList().length;
+    $$('[data-due]').forEach((el) => { el.textContent = due > 99 ? '99+' : due; el.classList.toggle('hidden', !due); });
+    const s = C.streak(state.log, today());
+    $('#sidebar-streak-text').textContent = `Série : ${plural(s, 'jour')}`;
+    if (navigator.setAppBadge) (due ? navigator.setAppBadge(due) : navigator.clearAppBadge()).catch(() => {});
   }
 
-  // --- Navigation & Events ---
-  function navigateTo(route) {
-    currentRoute = route;
-    document.querySelectorAll('[data-route]').forEach((el) => {
-      el.classList.toggle('active', el.dataset.route === route);
+  function render() {
+    clearInterval(drawTimer);
+    const main = $('#app-main');
+    main.innerHTML = pages[route]();
+    if (route === 'programme') renderResults();
+    if (route === 'draw' && draw.id) tickChrono();
+    $$('[data-route]').forEach((el) => {
+      const on = el.dataset.route === route;
+      el.classList.toggle('active', on);
+      if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
     });
-    renderCurrentRoute();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    updateChrome();
   }
 
-  function renderCurrentRoute() {
-    if (!programme) return;
-    if (currentRoute === 'dashboard') renderDashboard();
-    else if (currentRoute === 'programme') renderProgramme();
-    else if (currentRoute === 'reviews') renderReviews();
-    else if (currentRoute === 'bookmarks') renderBookmarks();
-    else if (currentRoute === 'planning') renderPlanning();
-    else if (currentRoute === 'settings') renderSettings();
+  // Re-rendu après une action sans perdre la position de défilement ni le focus
+  function refresh() {
+    const y = window.scrollY;
+    const a = document.activeElement;
+    const key = a && a.dataset && a.dataset.action && !$('#subject-modal').contains(a)
+      ? `[data-action="${a.dataset.action}"]` + ['id', 'v', 'flag', 'rub'].map((k) => (a.dataset[k] ? `[data-${k}="${CSS.escape(a.dataset[k])}"]` : '')).join('') : null;
+    applyTheme();
+    render();
+    window.scrollTo(0, y);
+    if (key) { const el = $(key, $('#app-main')); if (el) el.focus({ preventScroll: true }); }
+    if (modalId) renderModal();
   }
 
-  function bindGlobalEvents() {
-    document.querySelectorAll('[data-route]').forEach((el) => {
-      el.onclick = () => navigateTo(el.dataset.route);
+  function tickChrono() {
+    const paint = () => {
+      const el = $('#chrono');
+      if (!el) return;
+      const sec = Math.floor(((draw.stopped || Date.now()) - draw.started) / 1000);
+      el.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+    };
+    paint();
+    if (!draw.stopped) drawTimer = setInterval(paint, 500);
+  }
+
+  function drawSubject() {
+    let pool = data.sujets.filter((s) => {
+      const u = user(s.id);
+      return (draw.phase === 'all' || s.phase === draw.phase) && (draw.rubrique === 'all' || s.rubrique === draw.rubrique) &&
+        (draw.pool === 'all' || (draw.pool === 'seen' && u.status > 0) || (draw.pool === 'new' && u.status === 0) || (draw.pool === 'hard' && u.hard) || (draw.pool === 'frequent' && u.frequent));
     });
+    if (!pool.length) { draw.id = null; render(); toast('Aucun sujet dans cette sélection.'); return; }
+    let rest = pool.filter((s) => !draw.seen.includes(s.id)); // pas de doublon avant d'avoir tout tiré
+    if (!rest.length) { draw.seen = []; rest = pool; }
+    const pick = rest[Math.floor(Math.random() * rest.length)];
+    draw.seen.push(pick.id);
+    Object.assign(draw, { id: pick.id, started: Date.now(), stopped: 0 });
+    render();
+  }
 
-    const searchInput = document.getElementById('global-search');
-    const clearBtn = document.getElementById('clear-search');
-    searchInput.addEventListener('input', (e) => {
-      searchQuery = e.target.value;
-      clearBtn.classList.toggle('hidden', !searchQuery);
-      if (currentRoute !== 'programme' && searchQuery.trim()) {
-        navigateTo('programme');
-      } else {
-        renderCurrentRoute();
+  // ---------- Fiche sujet ----------
+  function openSubject(id, fromList) {
+    if (!byId[id]) return;
+    if (!modalId) {
+      lastFocus = document.activeElement;
+      // La liste affichée sert à la navigation précédent / suivant
+      modalList = fromList || [...new Set($$('#app-main [data-action="open"]').map((e) => e.dataset.id))];
+      history.pushState({ modal: true }, '', `#/${route}/${id}`);
+    } else history.replaceState({ modal: true }, '', `#/${route}/${id}`);
+    modalId = id;
+    if (!modalList.includes(id)) modalList = data.sujets.filter((s) => s.rubrique === byId[id].rubrique).map((s) => s.id);
+    renderModal();
+    $('#subject-modal').classList.remove('hidden');
+    document.body.classList.add('modal-open');
+    $('#modal-card').scrollTop = 0;
+    $('#modal-close').focus({ preventScroll: true });
+  }
+
+  function renderModal() {
+    const s = byId[modalId], u = user(modalId), r = rub[s.rubrique];
+    const i = modalList.indexOf(modalId);
+    const noteFocused = document.activeElement && document.activeElement.id === 'modal-note';
+    if (noteFocused) return;
+    const toggle = (flag, icon, label) => `<button class="toggle-chip ${u[flag] ? 'active' : ''}" aria-pressed="${u[flag]}" data-action="flag" data-flag="${flag}" data-id="${s.id}">${svg(icon)}<span>${label}</span></button>`;
+    $('#modal-card').setAttribute('style', tint(r.couleur));
+    $('#modal-card').innerHTML = `<div class="modal-accent-bar"></div><div class="modal-body">
+      <div class="modal-header"><div class="modal-badges"><span class="mini-tag tint">${esc(r.nom)} ${s.numero}</span>${s.specialite ? `<span class="mini-tag">${esc(s.specialite)}</span>` : ''}</div>
+        <div class="modal-nav"><button class="btn-icon" data-action="step" data-v="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Sujet précédent">${svg(ICON.left)}</button><button class="btn-icon" data-action="step" data-v="1" ${i >= modalList.length - 1 ? 'disabled' : ''} aria-label="Sujet suivant">${svg(ICON.right)}</button><button class="btn-icon modal-close-btn" id="modal-close" data-action="close" aria-label="Fermer">&times;</button></div></div>
+      <h2 class="modal-title" id="modal-title">${esc(s.titre)}</h2>
+      <div class="modal-section"><span class="modal-label">Niveau de maîtrise</span><div class="status-selector">${STATUS.map((l, n) => `<button class="status-opt ${u.status === n ? 'active' : ''}" aria-pressed="${u.status === n}" data-action="status" data-id="${s.id}" data-status="${n}" data-v="${n}"><span class="st-dot"></span>${l}</button>`).join('')}</div></div>
+      <div class="modal-section modal-toggles">${toggle('fav', ICON.star, 'Favori')}${toggle('hard', ICON.warn, 'Difficile')}${toggle('frequent', ICON.bolt, 'Fréquent au concours')}</div>
+      <div class="modal-section"><span class="modal-label">Réviser maintenant</span>${gradeButtons(s.id)}<p class="hint">${u.nextReview ? `Prochaine révision : ${frDate(u.nextReview)}` : 'Aucune révision planifiée.'}</p></div>
+      <div class="modal-section"><div class="modal-label-row"><label for="modal-note" class="modal-label">Note personnelle</label><span class="note-saved-hint" id="note-hint">Sauvegarde auto</span></div>
+        <textarea id="modal-note" class="modal-textarea" rows="6" placeholder="Plan de l'exposé, points clés, pièges, mnémotechniques, liens…">${esc(u.note)}</textarea>
+        <div class="note-links" id="note-links">${noteLinks(u.note)}</div></div>
+      ${s.lies && s.lies.length ? `<div class="modal-section"><span class="modal-label">Sujets liés</span><div class="linked-list">${s.lies.filter((x) => byId[x]).map((x) => `<button class="linked-item" data-action="open" data-id="${x}"><span>${esc(byId[x].titre)}</span><span class="mini-tag" style="color:${rub[byId[x].rubrique].couleur}">${esc(rub[byId[x].rubrique].nom)}</span></button>`).join('')}</div></div>` : ''}
+    </div>`;
+  }
+  const noteLinks = (text) => (text.match(/https?:\/\/[^\s<>"']+/g) || []).map((url) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`).join('');
+
+  function hideModal() {
+    if (!modalId) return;
+    $('#subject-modal').classList.add('hidden');
+    document.body.classList.remove('modal-open');
+    const id = modalId;
+    modalId = null;
+    refresh();
+    const back = $(`#app-main [data-action="open"][data-id="${id}"]`) || lastFocus;
+    if (back && back.isConnected) back.focus({ preventScroll: true });
+  }
+  const closeModal = () => (history.state && history.state.modal ? history.back() : hideModal());
+
+  // ---------- Fichiers ----------
+  function download(name, content, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type }));
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  function exportJSON() {
+    state.lastBackup = today();
+    save();
+    download(`internat-sauvegarde-${today()}.json`, JSON.stringify(state, null, 2), 'application/json');
+    refresh();
+  }
+  function exportCSV() {
+    const cell = (v) => {
+      let t = String(v);
+      if (/^[=+\-@]/.test(t)) t = "'" + t; // pas de formule exécutée par le tableur
+      return `"${t.replace(/"/g, '""')}"`;
+    };
+    const lines = [['Rubrique', 'Spécialité', 'N°', 'Sujet', 'Niveau', 'Favori', 'Difficile', 'Fréquent', 'Prochaine révision', 'Note']]
+      .concat(data.sujets.map((s) => { const u = user(s.id); return [rub[s.rubrique].nom, s.specialite || '', s.numero, s.titre, STATUS[u.status], u.fav ? 'oui' : '', u.hard ? 'oui' : '', u.frequent ? 'oui' : '', u.nextReview || '', u.note]; }));
+    download(`internat-programme-${today()}.csv`, '\ufeff' + lines.map((l) => l.map(cell).join(';')).join('\r\n'), 'text/csv');
+  }
+  function importFile(file, mode) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!parsed || !parsed.sujets || typeof parsed.sujets !== 'object' || Array.isArray(parsed.sujets)) throw new Error('format');
+        if (mode === 'replace' && !confirm('Remplacer toute la progression de cet appareil par ce fichier ?')) return;
+        const before = JSON.stringify(state);
+        state = mode === 'merge' ? C.mergeStates(state, parsed) : C.normalizeState(parsed);
+        save(); refresh();
+        toast(mode === 'merge' ? 'Sauvegarde fusionnée.' : 'Sauvegarde restaurée.', () => { state = C.normalizeState(JSON.parse(before)); save(); refresh(); });
+      } catch { toast('Ce fichier n\'est pas une sauvegarde valide.'); }
+    };
+    reader.readAsText(file);
+  }
+
+  // ---------- Événements ----------
+  function go(r) {
+    if (modalId) { modalId = null; $('#subject-modal').classList.add('hidden'); document.body.classList.remove('modal-open'); }
+    route = r;
+    if (r !== 'programme' && query) { query = ''; $('#global-search').value = ''; $('#clear-search').classList.add('hidden'); }
+    history.pushState({}, '', `#/${r}`);
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  const actions = {
+    go: (el) => go(el.dataset.v),
+    jump: (el) => {
+      phase = el.dataset.phase;
+      filters = blankFilters();
+      if (el.dataset.rub) { filters.rubrique = el.dataset.rub; open.add(el.dataset.rub); }
+      go('programme');
+    },
+    view: (el) => { view = el.dataset.v; refresh(); },
+    phase: (el) => { phase = el.dataset.v; filters.rubrique = filters.specialite = 'all'; refresh(); },
+    chip: (el) => { filters[el.dataset.v] = !filters[el.dataset.v]; refresh(); },
+    bm: (el) => { bookmarkTab = el.dataset.v; refresh(); },
+    'toggle-filters': () => { filtersOpen = !filtersOpen; refresh(); },
+    'reset-filters': () => { filters = blankFilters(); phase = 'all'; query = ''; $('#global-search').value = ''; $('#clear-search').classList.add('hidden'); refresh(); },
+    accordion: (el) => { const r = el.dataset.rub; const isOpen = el.getAttribute('aria-expanded') === 'true'; if (isOpen) open.delete(r); else open.add(r); 
+      if (isOpen) { el.closest('.accordion-group').classList.remove('open'); el.setAttribute('aria-expanded', 'false'); } else refresh(); },
+    cycle: (el) => {
+      const id = el.dataset.id, next = (user(id).status + 1) % 4, undo = snapshot([id]);
+      setStatus(id, next); refresh();
+      toast(`${byId[id].titre.slice(0, 38)}${byId[id].titre.length > 38 ? '…' : ''} : ${STATUS[next]}`, undo);
+    },
+    status: (el) => { const undo = snapshot([el.dataset.id]); setStatus(el.dataset.id, +el.dataset.v); refresh(); toast(`Niveau : ${STATUS[+el.dataset.v]}`, undo); },
+    flag: (el) => { patch(el.dataset.id, { [el.dataset.flag]: !user(el.dataset.id)[el.dataset.flag] }); refresh(); },
+    bulk: (el) => {
+      const ids = data.sujets.filter((s) => s.rubrique === el.dataset.rub && s.specialite === el.dataset.v && user(s.id).status === 0 && matches(s)).map((s) => s.id);
+      const undo = snapshot(ids);
+      // Rattrapage : n'alimente pas l'objectif du jour, révisions étalées sur une semaine
+      ids.forEach((id, i) => patch(id, { status: 1, reviewStep: 1, nextReview: C.capToExam(C.addDays(today(), 1 + (i % 7)), today(), examFor(byId[id])) }));
+      refresh(); toast(`${plural(ids.length, 'sujet')} marqués « Lu »`, undo);
+    },
+    grade: (el) => {
+      const id = el.dataset.id, undo = snapshot([id]);
+      const plan = review(id, +el.dataset.v);
+      if (route === 'draw' && !modalId) drawSubject(); else refresh();
+      toast(`Prochaine révision le ${frDate(plan.nextReview, { day: 'numeric', month: 'long' })}`, undo);
+    },
+    draw: () => drawSubject(),
+    stop: () => { draw.stopped = Date.now(); render(); },
+    open: (el) => openSubject(el.dataset.id),
+    step: (el) => { const id = modalList[modalList.indexOf(modalId) + +el.dataset.v]; if (id) openSubject(id); },
+    close: () => closeModal(),
+    'set-goal': (el) => { state.settings.dailyGoal = +el.dataset.v; save(); refresh(); },
+    export: () => exportJSON(),
+    csv: () => exportCSV(),
+    import: (el) => { const input = $('#import-file'); input.value = ''; input.dataset.mode = el.dataset.v; input.click(); },
+    reset: () => {
+      if (!confirm('Effacer toute la progression et les notes de cet appareil ?')) return;
+      const before = JSON.stringify(state);
+      state = C.defaultState(); save(); refresh();
+      toast('Données effacées.', () => { state = C.normalizeState(JSON.parse(before)); save(); refresh(); });
+    },
+  };
+
+  function applyTheme() {
+    const t = state.settings.theme;
+    document.documentElement.setAttribute('data-theme', t);
+    const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    $('#theme-icon-sun').classList.toggle('hidden', !dark);
+    $('#theme-icon-moon').classList.toggle('hidden', dark);
+    $('meta[name="theme-color"]').content = dark ? '#0F172A' : '#002465';
+  }
+
+  function bind() {
+    document.addEventListener('click', (e) => {
+      const nav = e.target.closest('[data-route]');
+      if (nav) return go(nav.dataset.route);
+      const el = e.target.closest('[data-action]');
+      if (el && !el.disabled) {
+        // Safari mobile ne déplace pas le focus sur un bouton touché : on quitte la note
+        // avant d'agir, pour que la fiche soit bien redessinée (et la note pas recopiée ailleurs).
+        if (document.activeElement && document.activeElement.id === 'modal-note') document.activeElement.blur();
+        return actions[el.dataset.action](el);
+      }
+      if (e.target.id === 'subject-modal') closeModal();
+    });
+    document.addEventListener('change', (e) => {
+      const el = e.target;
+      if (el.dataset.filter) {
+        filters[el.dataset.filter] = el.value;
+        if (el.dataset.filter === 'rubrique') filters.specialite = 'all';
+        refresh();
+      } else if (el.dataset.draw) {
+        draw[el.dataset.draw] = el.value;
+        if (el.dataset.draw === 'phase') draw.rubrique = 'all';
+        draw.id = null; draw.seen = [];
+        render();
+      } else if (el.dataset.setting) {
+        const k = el.dataset.setting;
+        state.settings[k] = el.value;
+        state = C.normalizeState(state);
+        if (k === 'defaultView') view = state.settings.defaultView;
+        save(); applyTheme(); updateChrome();
+        if (k === 'dailyGoal') el.value = state.settings.dailyGoal;
+        toast('Enregistré.');
+      } else if (el.id === 'import-file' && el.files[0]) importFile(el.files[0], el.dataset.mode);
+    });
+    document.addEventListener('input', (e) => {
+      if (e.target.id === 'modal-note' && modalId) {
+        patch(modalId, { note: e.target.value });
+        $('#note-hint').textContent = 'Enregistré ✓';
+        $('#note-links').innerHTML = noteLinks(e.target.value);
       }
     });
-    clearBtn.onclick = () => {
-      searchQuery = '';
-      searchInput.value = '';
-      clearBtn.classList.add('hidden');
-      renderCurrentRoute();
+
+    const search = $('#global-search');
+    const clear = $('#clear-search');
+    const onSearch = () => {
+      query = search.value;
+      clear.classList.toggle('hidden', !query);
+      if (route !== 'programme') {
+        if (!query.trim()) return;
+        phase = 'all'; filters = blankFilters();
+        route = 'programme'; history.pushState({}, '', '#/programme');
+        render();
+      } else renderResults();
     };
+    search.addEventListener('input', onSearch);
+    clear.onclick = () => { search.value = ''; onSearch(); search.focus(); };
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
-        e.preventDefault();
-        searchInput.focus();
-      } else if (e.key === 'Escape' && activeModalId) {
-        closeModal();
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+      if (modalId) {
+        if (e.key === 'Escape') { e.preventDefault(); return closeModal(); }
+        if (e.key === 'Tab') { // le focus reste dans la fiche
+          const f = $$('button:not([disabled]), textarea, a[href]', $('#modal-card'));
+          const first = f[0], last = f[f.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+          return;
+        }
+        if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+        const pick = (sel) => { const el = $(sel, $('#modal-card')); if (el && !el.disabled) { e.preventDefault(); el.click(); } };
+        if (/^[0-3]$/.test(e.key)) pick(`[data-action="status"][data-v="${e.key}"]`);
+        else if (e.key === 'f') pick('[data-flag="fav"]');
+        else if (e.key === 'd') pick('[data-flag="hard"]');
+        else if (e.key === 'ArrowLeft') pick('[data-action="step"][data-v="-1"]');
+        else if (e.key === 'ArrowRight') pick('[data-action="step"][data-v="1"]');
+        return;
       }
+      if (e.key === '/' && !typing && !e.ctrlKey) { e.preventDefault(); search.focus(); }
+      else if (e.key === 'Escape' && typing) document.activeElement.blur();
     });
 
-    document.getElementById('btn-theme-toggle').onclick = () => {
-      const cur = state.settings.theme;
-      state.settings.theme = cur === 'dark' ? 'light' : 'dark';
-      saveState();
-      applyTheme();
-      showToast(state.settings.theme === 'dark' ? 'Mode sombre activé' : 'Mode clair activé');
-    };
-
-    document.getElementById('btn-print').onclick = () => window.print();
-
-    // Delegated clicks inside main
-    document.getElementById('app-main').addEventListener('click', (e) => {
-      const target = e.target.closest('[data-action]');
-      if (!target) return;
-      const action = target.dataset.action;
-      const id = target.dataset.id;
-
-      if (action === 'cycle-status') cycleStatus(id, target);
-      else if (action === 'open-modal') openModal(id);
-      else if (action === 'toggle-fav') {
-        updateUserSujet(id, { fav: !getUserSujet(id).fav });
-        renderCurrentRoute();
-      } else if (action === 'toggle-hard') {
-        updateUserSujet(id, { hard: !getUserSujet(id).hard });
-        renderCurrentRoute();
-      } else if (action === 'srs-done') {
-        updateUserSujet(id, { status: Math.max(1, getUserSujet(id).status) }, { scheduleSRS: true });
-        recordDailyActivity();
-        saveState();
-        showToast('Révision enregistrée !');
-        renderCurrentRoute();
-      } else if (action === 'toggle-accordion') {
-        const rub = target.dataset.rub;
-        if (openAccordions.has(rub)) openAccordions.delete(rub);
-        else openAccordions.add(rub);
-        target.closest('.accordion-group').classList.toggle('open');
-      }
+    window.addEventListener('popstate', () => {
+      const [r, id] = parseHash();
+      if (modalId && !id) return hideModal();
+      route = r;
+      if (id) { if (!modalId) { modalId = id; modalList = [id]; } else modalId = id; renderModal(); $('#subject-modal').classList.remove('hidden'); document.body.classList.add('modal-open'); }
+      render();
     });
 
-    // Modal events
-    document.getElementById('modal-close').onclick = closeModal;
-    document.getElementById('subject-modal').onclick = (e) => {
-      if (e.target.id === 'subject-modal') closeModal();
-    };
-    document.querySelectorAll('#modal-status-selector .status-opt').forEach((btn) => {
-      btn.onclick = () => {
-        if (!activeModalId) return;
-        updateUserSujet(activeModalId, { status: Number(btn.dataset.status) });
-        openModal(activeModalId);
-        renderCurrentRoute();
-      };
-    });
-    document.getElementById('modal-toggle-fav').onclick = () => {
-      if (!activeModalId) return;
-      updateUserSujet(activeModalId, { fav: !getUserSujet(activeModalId).fav });
-      openModal(activeModalId);
-      renderCurrentRoute();
-    };
-    document.getElementById('modal-toggle-hard').onclick = () => {
-      if (!activeModalId) return;
-      updateUserSujet(activeModalId, { hard: !getUserSujet(activeModalId).hard });
-      openModal(activeModalId);
-      renderCurrentRoute();
-    };
-    document.getElementById('modal-toggle-frequent').onclick = () => {
-      if (!activeModalId) return;
-      updateUserSujet(activeModalId, { frequent: !getUserSujet(activeModalId).frequent });
-      openModal(activeModalId);
-      renderCurrentRoute();
-    };
-    document.getElementById('modal-srs-done').onclick = () => {
-      if (!activeModalId) return;
-      updateUserSujet(activeModalId, { status: Math.max(1, getUserSujet(activeModalId).status) }, { scheduleSRS: true });
-      recordDailyActivity();
-      saveState();
-      showToast('Prochaine révision planifiée');
-      openModal(activeModalId);
-      renderCurrentRoute();
-    };
-    document.getElementById('modal-note').addEventListener('input', (e) => {
-      if (!activeModalId) return;
-      updateUserSujet(activeModalId, { note: e.target.value });
-      const hint = document.getElementById('note-saved-hint');
-      hint.textContent = 'Enregistré ✓';
-      clearTimeout(noteSaveTimer);
-      noteSaveTimer = setTimeout(() => { hint.textContent = 'Sauvegarde auto'; }, 1500);
-    });
-    document.getElementById('modal-linked-list').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-open-linked]');
-      if (btn) openModal(btn.dataset.openLinked);
-    });
+    $('#btn-theme-toggle').onclick = () => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; save(); applyTheme(); };
+    $('#btn-print').onclick = () => window.print();
+    window.addEventListener('beforeprint', () => { if (route === 'programme' && view === 'accordion') { data.rubriques.forEach((r) => open.add(r.id)); renderResults(); } });
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+    // Deux onglets ouverts : on recharge l'état au lieu de s'écraser
+    window.addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); refresh(); } });
+    // Passage à un nouveau jour avec l'application restée ouverte
+    let day = today();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && day !== today()) { day = today(); refresh(); } });
 
-    // PWA Install
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      document.getElementById('btn-install-pwa').classList.remove('hidden');
-    });
-    document.getElementById('btn-install-pwa').onclick = async () => {
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferredPrompt = e; $('#btn-install').classList.remove('hidden'); });
+    $('#btn-install').onclick = async () => {
       if (!deferredPrompt) return;
       deferredPrompt.prompt();
       await deferredPrompt.userChoice;
       deferredPrompt = null;
-      document.getElementById('btn-install-pwa').classList.add('hidden');
+      $('#btn-install').classList.add('hidden');
     };
   }
 
-  async function loadProgrammeData() {
+  function parseHash() {
+    const [r, id] = location.hash.replace(/^#\/?/, '').split('/');
+    return [ROUTES.includes(r) ? r : 'dashboard', byId && byId[id] ? id : null];
+  }
+
+  async function loadData() {
     try {
       const res = await fetch('programme.json');
       if (res.ok) return await res.json();
-    } catch {
-      // Fallback for file:// static usage
-    }
+    } catch { /* ouverture en file:// */ }
     if (window.PROGRAMME_DATA) return window.PROGRAMME_DATA;
-    throw new Error('Programme introuvable');
+    // Secours chargé seulement si nécessaire (évite 96 Ko inutiles en ligne)
+    await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'programme-data.js'; s.onload = ok; s.onerror = ko; document.head.append(s); });
+    return window.PROGRAMME_DATA;
   }
 
   async function init() {
+    state = load();
+    view = state.settings.defaultView;
     applyTheme();
-    bindGlobalEvents();
     try {
-      programme = await loadProgrammeData();
-      document.getElementById('program-version-badge').textContent = programme.meta.version;
-      document.getElementById('badge-total-sujets').textContent = programme.meta.total;
-      updateGlobalBadges();
-      renderCurrentRoute();
-    } catch {
-      document.getElementById('app-main').innerHTML = `
-        <div class="card empty-state">
-          <h3>Impossible de charger le programme</h3>
-          <p>Assurez-vous que <code>programme.json</code> ou <code>programme-data.js</code> se trouve dans le même dossier.</p>
-        </div>
-      `;
+      data = await loadData();
+      rub = Object.fromEntries(data.rubriques.map((r) => [r.id, r]));
+      byId = Object.fromEntries(data.sujets.map((s) => [s.id, s]));
+      data.sujets.forEach((s) => (s.hay = norm(`${s.titre} ${s.specialite || ''} ${rub[s.rubrique].nom}`)));
+      $('#program-version-badge').textContent = data.meta.version;
+      $('#badge-total-sujets').textContent = data.sujets.length;
+      bind();
+      const [r, id] = parseHash();
+      route = r;
+      history.replaceState({}, '', `#/${r}`);
+      render();
+      if (id) openSubject(id);
+    } catch (err) {
+      console.error(err);
+      $('#app-main').innerHTML = '<div class="card empty-state"><h3>Impossible de charger le programme</h3><p>Vérifiez votre connexion puis rechargez la page.</p></div>';
     }
-
-    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
-    }
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
   init();
