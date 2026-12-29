@@ -18,18 +18,19 @@
   }
   const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
 
-  const emptySujet = () => ({ status: 0, note: '', fav: false, hard: false, frequent: false, updatedAt: 0, nextReview: null, reviewStep: 0 });
+  const emptySujet = () => ({ reps: 0, lapses: 0, status: 0, note: '', fav: false, hard: false, frequent: false, updatedAt: 0, nextReview: null, reviewStep: 0 });
 
   function defaultState() {
     return {
       sujets: {},
       settings: { theme: 'light', defaultView: 'accordion', dailyGoal: 5, dateAdmissibilite: '', dateAdmission: '' },
       log: {},
+      exams: [],
       lastBackup: '',
     };
   }
 
-  const int = (v, min, max, fallback) => (Number.isFinite(+v) ? Math.min(max, Math.max(min, Math.round(+v))) : fallback);
+  const int = (v, min, max, fallback) => (v !== '' && v !== null && Number.isFinite(+v) ? Math.min(max, Math.max(min, Math.round(+v))) : fallback);
   const date = (v) => (typeof v === 'string' && DATE_RE.test(v) ? v : '');
 
   /* Accepte l'ancien format (v1, avec `streak`) comme le nouveau ; ignore tout ce qui est invalide. */
@@ -40,6 +41,8 @@
       if (!u || typeof u !== 'object') return;
       st.sujets[id] = {
         status: int(u.status, 0, 3, 0),
+        reps: int(u.reps, 0, 9999, 0),
+        lapses: int(u.lapses, 0, 9999, 0),
         note: typeof u.note === 'string' ? u.note : '',
         fav: !!u.fav,
         hard: !!u.hard,
@@ -58,6 +61,10 @@
       dateAdmission: date(s.dateAdmission),
     };
     st.lastBackup = date(raw.lastBackup);
+    st.exams = (Array.isArray(raw.exams) ? raw.exams : [])
+      .filter((e) => e && date(e.date) && Number.isFinite(e.at))
+      .map((e) => ({ at: e.at, date: e.date, phase: e.phase === 'admission' ? 'admission' : 'admissibilite', score: int(e.score, 0, 100, 0), seconds: int(e.seconds, 0, 86400, 0), count: int(e.count, 1, 20, 1) }))
+      .slice(-50);
     if (raw.log && typeof raw.log === 'object') {
       Object.entries(raw.log).forEach(([d, ids]) => {
         if (DATE_RE.test(d) && Array.isArray(ids)) st.log[d] = [...new Set(ids.filter((x) => typeof x === 'string'))];
@@ -81,6 +88,7 @@
       if (!cur || u.updatedAt > cur.updatedAt) out.sujets[id] = u;
     });
     Object.entries(inc.log).forEach(([d, ids]) => (out.log[d] = [...new Set([...(out.log[d] || []), ...ids])]));
+    out.exams = [...new Map([...out.exams, ...inc.exams].map((e) => [e.at, e])).values()].sort((a, b) => a.at - b.at).slice(-50);
     ['dateAdmissibilite', 'dateAdmission'].forEach((k) => (out.settings[k] = out.settings[k] || inc.settings[k]));
     return out;
   }
@@ -155,5 +163,33 @@
     return { days, studyDays, perDay: Math.ceil(unseen / studyDays) };
   }
 
-  return { INTERVALS, todayISO, toISO, addDays, daysBetween, emptySujet, defaultState, normalizeState, mergeStates, streak, bestStreak, capToExam, planReview, isDue, pickNew, pace };
+  /* Plan d'exposé proposé selon le type de question : des rubriques vides, aucun contenu médical. */
+  function outline(sujet) {
+    const t = sujet.titre.toLowerCase();
+    let parts;
+    if (sujet.rubrique === 'anatomie') parts = ['Situation', 'Limites', 'Contenu', 'Rapports', 'Vascularisation et innervation', 'Intérêt clinique'];
+    else if (sujet.rubrique === 'biologie') parts = ['Définition', 'Mécanismes', 'Régulation', 'Exploration', 'Applications cliniques'];
+    else if (t.startsWith('conduite à tenir') || sujet.phase === 'admission') parts = ['Reconnaître l’urgence', 'Gestes immédiats', 'Interrogatoire et examen', 'Examens complémentaires', 'Étiologies', 'Traitement', 'Surveillance et orientation'];
+    else parts = ['Définition', 'Physiopathologie', 'Clinique', 'Examens complémentaires', 'Diagnostics différentiels', 'Traitement', 'Évolution et complications'];
+    return parts.map((p, i) => `${i + 1}. ${p} :\n`).join('\n');
+  }
+
+  const icsText = (v) => String(v).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  /* Agenda : rappel quotidien jusqu'au dernier concours + les dates elles-mêmes. Heure locale « flottante ». */
+  function calendar({ today, time, admissibilite, admission, url }) {
+    const day = (iso) => iso.replace(/-/g, '');
+    const stamp = day(today) + 'T000000Z';
+    const end = [admissibilite, admission].filter((d) => d && d > today).sort().pop();
+    const hm = /^\d{2}:\d{2}$/.test(time) ? time.replace(':', '') : '2000';
+    const out = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//cncr-internat//FR', 'CALSCALE:GREGORIAN',
+      'BEGIN:VEVENT', 'UID:revision-quotidienne@cncr-internat', `DTSTAMP:${stamp}`, `DTSTART:${day(today)}T${hm}00`, 'DURATION:PT30M',
+      `RRULE:FREQ=DAILY;${end ? `UNTIL=${day(end)}T235959` : 'COUNT=90'}`, 'SUMMARY:Internat : séance du jour', `DESCRIPTION:${icsText(url)}`,
+      'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Séance du jour', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'];
+    [[admissibilite, 'Concours : admissibilité'], [admission, 'Concours : admission']].forEach(([d, label], i) => {
+      if (d) out.push('BEGIN:VEVENT', `UID:concours-${i}@cncr-internat`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${day(d)}`, `SUMMARY:${label}`, 'END:VEVENT');
+    });
+    return out.concat('END:VCALENDAR').join('\r\n') + '\r\n';
+  }
+
+  return { outline, calendar, INTERVALS, todayISO, toISO, addDays, daysBetween, emptySujet, defaultState, normalizeState, mergeStates, streak, bestStreak, capToExam, planReview, isDue, pickNew, pace };
 });

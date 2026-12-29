@@ -4,7 +4,7 @@
   const KEY = 'internat_residanat_state_v1'; // inchangée : la progression existante est conservée
   const STATUS = ['Non vu', 'Lu', 'Consolidé', 'Maîtrisé'];
   const GRADES = ['Oublié', 'Difficile', 'Bien', 'Facile'];
-  const ROUTES = ['dashboard', 'programme', 'reviews', 'draw', 'bookmarks', 'planning', 'settings'];
+  const ROUTES = ['dashboard', 'programme', 'map', 'reviews', 'session', 'exam', 'draw', 'bookmarks', 'planning', 'settings'];
 
   const svg = (d, fill = 'none') => `<svg viewBox="0 0 24 24" fill="${fill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICON = {
@@ -37,11 +37,16 @@
   let query = '';
   let bookmarkTab = 'fav';
   const open = new Set(['anatomie']);
+  const shut = new Set(); // repliées pendant une recherche ou un filtrage
+  let shutFor = '';
   let modalId = null;
   let modalList = [];
   let lastFocus = null;
   let draw = { phase: 'all', rubrique: 'all', pool: 'all', id: null, started: 0, stopped: 0, seen: [] };
   let drawTimer = null;
+  let session = null; // { queue, i, done, shown }
+  let exam = null;    // { phase, ids, i, started, mark, stopped, grades }
+  let mapMode = 'level';
   let deferredPrompt = null;
 
   const $ = (s, el = document) => el.querySelector(s);
@@ -81,14 +86,19 @@
     setTimeout(() => el.remove(), undo ? 6000 : 2800);
   }
 
-  // Instantané des sujets + journal du jour, pour « Annuler »
+  // « Annuler » ne rend que ce que l'action a changé : une note ou un favori ajouté ensuite est conservé.
+  const UNDOABLE = ['status', 'nextReview', 'reviewStep', 'hard', 'reps', 'lapses'];
   function snapshot(ids) {
     const d = today();
-    const prev = ids.map((id) => [id, state.sujets[id] && { ...state.sujets[id] }]);
-    const log = state.log[d] && [...state.log[d]];
+    const prev = ids.map((id) => [id, { ...user(id) }]);
+    const fresh = ids.filter((id) => !(state.log[d] || []).includes(id));
+    const hadDay = !!state.log[d];
     return () => {
-      prev.forEach(([id, u]) => (u ? (state.sujets[id] = { ...u, updatedAt: Date.now() }) : (state.sujets[id] = { ...C.emptySujet(), updatedAt: Date.now() })));
-      if (log) state.log[d] = log; else delete state.log[d];
+      prev.forEach(([id, u]) => patch(id, Object.fromEntries(UNDOABLE.map((k) => [k, u[k]]))));
+      if (state.log[d]) {
+        state.log[d] = state.log[d].filter((id) => !fresh.includes(id));
+        if (!hadDay && !state.log[d].length) delete state.log[d];
+      }
       save(); refresh();
     };
   }
@@ -121,8 +131,15 @@
     const u = user(id);
     const plan = C.planReview(u, grade, today(), examFor(byId[id]));
     logActivity(id);
-    patch(id, { status: grade === 0 ? 1 : Math.max(1, u.status), nextReview: plan.nextReview, reviewStep: plan.reviewStep, hard: grade === 0 ? true : u.hard });
+    patch(id, { reps: u.reps + 1, lapses: u.lapses + (grade === 0 ? 1 : 0), status: grade === 0 ? 1 : Math.max(1, u.status), nextReview: plan.nextReview, reviewStep: plan.reviewStep, hard: grade === 0 ? true : u.hard });
     return plan;
+  }
+
+  // Après un changement de date, aucune révision ne doit rester au-delà du concours
+  function capReviews() {
+    Object.entries(state.sujets).forEach(([id, u]) => {
+      if (byId[id] && u.nextReview) u.nextReview = C.capToExam(u.nextReview, today(), examFor(byId[id]));
+    });
   }
 
   // ---------- Calculs ----------
@@ -206,7 +223,7 @@
   }
 
   const header = (title, sub, extra = '') => `<div class="page-header"><div><h1 class="page-title">${title}</h1><p class="page-subtitle">${sub}</p></div>${extra}</div>`;
-  const empty = (icon, title, text, action = '') => `<div class="card empty-state"><div class="empty-icon">${svg(icon)}</div><h3>${title}</h3><p>${text}</p>${action}</div>`;
+  const empty = (icon, title, text, action = '') => `<div class="card empty-state"><div class="empty-icon">${svg(icon)}</div><h2 class="h3">${title}</h2><p>${text}</p>${action}</div>`;
   const bar = (pct, color) => `<div class="progress-track"><div class="progress-fill" style="width:${pct}%${color ? `;background:${color}` : ''}"></div></div>`;
   const segmented = (name, current, options) => `<div class="segmented" role="group">${options.map(([v, l]) => `<button class="seg-btn ${v === current ? 'active' : ''}" aria-pressed="${v === current}" data-action="${name}" data-v="${v}">${l}</button>`).join('')}</div>`;
 
@@ -273,7 +290,7 @@
         </div>
         <div class="hero-content">
           <h1 class="hero-title">Tableau de bord</h1>
-          <p class="hero-subtitle">${all.seen} sujets vus sur ${all.total} · ${all.counts[3]} maîtrisés</p>
+          <p class="hero-subtitle">${all.seen} ${all.seen > 1 ? 'sujets vus' : 'sujet vu'} sur ${all.total} · ${all.counts[3]} ${all.counts[3] > 1 ? 'maîtrisés' : 'maîtrisé'}</p>
           <div class="stacked-bar" aria-hidden="true">${[3, 2, 1].map((i) => `<div class="stacked-seg seg-${i}" style="width:${(all.counts[i] / all.total) * 100}%"></div>`).join('')}</div>
           <div class="hero-countdown">
             <button data-action="go" data-v="settings"><small>Admissibilité</small><strong>${count(state.settings.dateAdmissibilite)}</strong></button>
@@ -289,9 +306,15 @@
       <div class="section-heading"><h2>Séance du jour</h2><span class="tabular">${done} / ${goal}</span></div>
       <div class="card today">
         <div class="today-progress">${bar(Math.min(100, (done / goal) * 100), 'var(--accent-red)')}</div>
-        ${due.length ? `<div class="today-head"><h3>${plural(due.length, 'révision')} en attente</h3><button class="btn btn-sm btn-primary" data-action="go" data-v="reviews">Réviser</button></div>${due.slice(0, 3).map((s) => row(s, { showRub: true, showSpec: false })).join('')}` : ''}
-        ${fresh.length ? `<div class="today-head"><h3>Nouveaux sujets proposés</h3></div>${fresh.map((s) => row(s, { showRub: true, showSpec: false })).join('')}` : ''}
+        ${due.length || fresh.length ? `<div class="today-start"><button class="btn btn-primary btn-lg" data-action="start-session">Lancer la séance guidée</button></div>` : ''}
+        ${due.length ? `<div class="today-head"><h2 class="h3">${plural(due.length, 'révision')} en attente</h2><button class="btn btn-sm btn-outline" data-action="go" data-v="reviews">Voir tout</button></div>${due.slice(0, 3).map((s) => row(s, { showRub: true, showSpec: false })).join('')}` : ''}
+        ${fresh.length ? `<div class="today-head"><h2 class="h3">Nouveaux sujets proposés</h2></div>${fresh.map((s) => row(s, { showRub: true, showSpec: false })).join('')}` : ''}
         ${!due.length && !fresh.length ? `<div class="today-done">${svg(ICON.check)}<div><strong>Séance terminée.</strong><br>Objectif atteint et aucune révision en attente.</div></div>` : ''}
+      </div>
+
+      <div class="tools">
+        <button class="card" data-action="go" data-v="map"><strong>Carte du programme</strong><span>Vos 437 sujets d'un coup d'œil</span></button>
+        <button class="card" data-action="go" data-v="exam"><strong>Concours blanc</strong><span>Un sujet par rubrique, chronométré</span></button>
       </div>
 
       <div class="section-heading"><h2>Par phase</h2></div>
@@ -335,6 +358,7 @@
       const due = dueList();
       return header('Révisions', `Révision espacée : ${C.INTERVALS.map((n) => 'J+' + n).join(' · ')}`) + (due.length ? `
         <p class="hint">Rappelez-vous le sujet de mémoire, ouvrez-le si besoin, puis notez votre rappel.</p>
+        <p><button class="btn btn-primary" data-action="start-session" data-v="due">Réviser un par un</button></p>
         <div class="review-list">${due.map((s) => {
           const u = user(s.id), r = rub[s.rubrique], late = C.daysBetween(u.nextReview, today());
           return `<div class="card review-card" style="${tint(r.couleur)}">
@@ -360,19 +384,81 @@
           <div class="chrono tabular" id="chrono">00:00</div>
           ${draw.stopped ? `
             ${user(s.id).note.trim() ? `<div class="draw-note">${linkify(user(s.id).note)}</div>` : '<p class="hint">Aucune note pour ce sujet.</p>'}
-            <p class="hint">Comment s'est passé votre exposé ?</p>${gradeButtons(s.id)}
+            ${draw.graded ? '<p class="hint">Sujet noté.</p>' : `<p class="hint">Comment s'est passé votre exposé ?</p>${gradeButtons(s.id)}`}
             <div class="draw-actions"><button class="btn btn-primary" data-action="draw">Sujet suivant</button><button class="btn btn-outline" data-action="open" data-id="${s.id}">Ouvrir la fiche</button></div>`
           : `<div class="draw-actions"><button class="btn btn-primary" data-action="stop">J'ai terminé</button><button class="btn btn-outline" data-action="draw">Passer</button></div>`}`
         : `<h2>Prêt ?</h2><p class="hint">Choisissez le périmètre ci-dessus puis tirez un sujet.</p><div class="draw-actions"><button class="btn btn-primary btn-lg" data-action="draw">Tirer un sujet</button></div>`}
       </div>`;
     },
 
+    map() {
+      const weight = (u) => (u.lapses ? Math.min(3, u.lapses) : u.hard ? 1 : 0);
+      const cell = (s) => {
+        const u = user(s.id);
+        const cls = mapMode === 'level' ? `lv-${u.status}` : `wk-${weight(u)}`;
+        const label = `${s.numero}. ${s.titre} : ${STATUS[u.status]}${u.lapses ? `, oublié ${u.lapses} fois` : ''}`;
+        return `<button class="cell ${cls}${C.isDue(u, today()) ? ' is-due' : ''}" data-action="open" data-id="${s.id}" title="${esc(label)}" aria-label="${esc(label)}">${s.numero}</button>`;
+      };
+      const legend = mapMode === 'level' ? STATUS.map((l, i) => `<span><i class="lv-${i}"></i>${l}</span>`).join('') + '<span><i class="is-due"></i>À réviser</span>'
+        : ['Rien à signaler', 'Difficile ou oublié 1 fois', 'Oublié 2 fois', 'Oublié 3 fois ou plus'].map((l, i) => `<span><i class="wk-${i}"></i>${l}</span>`).join('');
+      return header('Carte du programme', 'Les 437 sujets en un coup d\'œil. Touchez une case pour ouvrir la fiche.', segmented('map-mode', mapMode, [['level', 'Niveau'], ['weak', 'Points faibles']]))
+        + `<div class="legend">${legend}</div>` + data.rubriques.map((r) => {
+          const items = data.sujets.filter((s) => s.rubrique === r.id);
+          const specs = [...new Set(items.map((s) => s.specialite || ''))];
+          const st = stats(items);
+          return `<section class="card map-card" style="${tint(r.couleur)}"><h2 class="h3">${esc(r.nom)} <small class="tabular">${st.seen}/${st.total}</small></h2>${specs.map((sp) => `${sp ? `<div class="map-spec">${esc(sp)}</div>` : ''}<div class="map-grid">${items.filter((s) => (s.specialite || '') === sp).map(cell).join('')}</div>`).join('')}</section>`;
+        }).join('');
+    },
+
+    session() {
+      if (!session) return header('Séance guidée', 'Un sujet à la fois, sans distraction.') + empty(ICON.check, 'Aucune séance en cours', 'Lancez une séance depuis l\'accueil ou les révisions.', '<button class="btn btn-primary" data-action="start-session">Commencer</button>');
+      if (session.i >= session.queue.length) {
+        const n = session.done.length;
+        return header('Séance terminée', `${plural(n, 'sujet')} travaillé${n > 1 ? 's' : ''}.`)
+          + `<div class="card draw-card"><div class="summary">${GRADES.map((g, i) => `<div class="grade grade-${i}"><strong>${session.done.filter((x) => x === i).length}</strong><small>${g}</small></div>`).join('')}</div>
+          <div class="draw-actions"><button class="btn btn-primary" data-action="go" data-v="dashboard">Retour à l'accueil</button><button class="btn btn-outline" data-action="start-session">Nouvelle séance</button></div></div>`;
+      }
+      const id = session.queue[session.i], s = byId[id], u = user(id), r = rub[s.rubrique];
+      return `<div class="session-top">${bar((session.i / session.queue.length) * 100)}<span class="tabular">${session.i + 1} / ${session.queue.length}</span></div>
+        <div class="card draw-card" style="${tint(r.couleur)}">
+          <span class="mini-tag tint">${esc(r.nom)}${s.specialite ? ' · ' + esc(s.specialite) : ''} · n° ${s.numero}${u.status ? '' : ' · nouveau'}</span>
+          <h2>${esc(s.titre)}</h2>
+          ${session.shown ? `${u.note.trim() ? `<div class="draw-note">${linkify(u.note)}</div>` : '<p class="hint">Aucune note pour ce sujet. Ouvrez la fiche pour en ajouter une.</p>'}
+            <p class="hint">${u.status ? 'Comment était votre rappel ?' : 'Après votre lecture, comment le sentez-vous ?'}</p>${gradeButtons(id)}`
+            : `<p class="hint">${u.status ? 'Récitez le plan de mémoire avant de regarder.' : 'Nouveau sujet : lisez votre cours, puis continuez.'}</p>
+            <div class="draw-actions"><button class="btn btn-primary btn-lg" data-action="reveal">Voir ma note</button></div>`}
+          <div class="draw-actions quiet"><button class="btn btn-outline btn-sm" data-action="open" data-id="${id}">Ouvrir la fiche</button><button class="btn btn-outline btn-sm" data-action="skip">Passer</button></div>
+          <p class="hint keys">Clavier : Espace pour voir la note, 1 à 4 pour noter.</p>
+        </div>`;
+    },
+
+    exam() {
+      const past = state.exams.slice().reverse().slice(0, 8);
+      const history_ = past.length ? `<div class="section-heading"><h2>Vos derniers concours blancs</h2></div><div class="card">${past.map((e) => `<div class="form-row"><span>${frDate(e.date)} · ${e.phase === 'admission' ? 'Admission' : 'Admissibilité'} · ${plural(e.count, 'sujet')}</span><strong class="tabular">${e.score} % · ${Math.round(e.seconds / 60)} min</strong></div>`).join('')}</div>` : '';
+      if (!exam) return header('Concours blanc', 'Un sujet tiré dans chaque rubrique de la phase, à exposer à la suite. Le score est votre auto-évaluation.') + `
+        <div class="grid-2">${data.phases.map((p) => `<div class="card"><h2 class="h3">${esc(p.nom)}</h2><p class="hint">${data.rubriques.filter((r) => r.phase === p.id).map((r) => esc(r.nom)).join(' · ')}</p><button class="btn btn-primary" data-action="start-exam" data-v="${p.id}">Commencer</button></div>`).join('')}</div>${history_}`;
+      if (exam.i >= exam.ids.length) {
+        return header('Résultat', `${plural(exam.ids.length, 'sujet')} en ${Math.round((exam.stopped - exam.started) / 60000)} min.`)
+          + `<div class="card draw-card"><div class="chrono">${exam.score} %</div>${exam.ids.map((id, i) => `<button class="linked-item" data-action="open" data-id="${id}"><span>${esc(byId[id].titre)}</span><span class="mini-tag grade-${exam.grades[i]}">${GRADES[exam.grades[i]]}</span></button>`).join('')}
+          <div class="draw-actions" style="margin-top:16px"><button class="btn btn-primary" data-action="quit-exam">Terminer</button></div></div>`;
+      }
+      const s = byId[exam.ids[exam.i]], r = rub[s.rubrique], u = user(s.id);
+      return `<div class="session-top">${bar((exam.i / exam.ids.length) * 100)}<span class="tabular">${exam.i + 1} / ${exam.ids.length}</span></div>
+        <div class="card draw-card" style="${tint(r.couleur)}"><span class="mini-tag tint">${esc(r.nom)}</span><h2>${esc(s.titre)}</h2>
+        <div class="chrono tabular" id="chrono">00:00</div>
+        ${exam.stopped ? `${u.note.trim() ? `<div class="draw-note">${linkify(u.note)}</div>` : ''}<p class="hint">Évaluez votre exposé.</p>${gradeButtons(s.id, 'exam-grade')}`
+          : '<div class="draw-actions"><button class="btn btn-primary btn-lg" data-action="exam-stop">J\'ai terminé</button></div>'}
+        <div class="draw-actions quiet"><button class="btn btn-outline btn-sm" data-action="quit-exam">Abandonner</button></div></div>`;
+    },
+
     bookmarks() {
       const list = data.sujets.filter((s) => {
         const u = user(s.id);
+        if (bookmarkTab === 'weak') return u.lapses > 0 || u.hard;
         return bookmarkTab === 'note' ? u.note.trim() : u[bookmarkTab];
       });
-      return header('Mes listes', 'Favoris, sujets difficiles, fréquents au concours et notes.', segmented('bm', bookmarkTab, [['fav', 'Favoris'], ['hard', 'Difficiles'], ['frequent', 'Fréquents'], ['note', 'Notes']]))
+      if (bookmarkTab === 'weak') list.sort((a, b) => user(b.id).lapses - user(a.id).lapses);
+      return header('Mes listes', 'Favoris, sujets difficiles, fréquents au concours et notes.', segmented('bm', bookmarkTab, [['fav', 'Favoris'], ['weak', 'Faibles'], ['hard', 'Difficiles'], ['frequent', 'Fréquents'], ['note', 'Notes']]))
         + (list.length ? `<div class="accordion-group">${list.map((s) => row(s, { showRub: true })).join('')}</div>`
           : empty(ICON.star, 'Liste vide', 'Marquez des sujets depuis le programme ou leur fiche.'));
     },
@@ -389,13 +475,13 @@
         else body = `<div class="kpi-value">${plan.perDay} <small>nouveaux sujets / jour</small></div>
           <p class="hint">${st.counts[0]} non vus, ${plan.days} jours avant le ${frDate(date)}. Calcul sur ${plan.studyDays} jours : le dernier cinquième reste aux révisions.</p>
           ${plan.perDay > state.settings.dailyGoal ? `<button class="btn btn-outline btn-sm" data-action="set-goal" data-v="${Math.min(100, plan.perDay)}">Passer mon objectif à ${Math.min(100, plan.perDay)} / jour</button>` : ''}`;
-        return `<div class="card"><h3>${label}</h3>${body}</div>`;
+        return `<div class="card"><h2 class="h3">${label}</h2>${body}</div>`;
       };
       const unseen = stats(data.sujets).counts[0];
       const goal = state.settings.dailyGoal;
       return header('Planning', 'Calculé à partir de vos dates et de votre progression.') + `
       <div class="grid-2">${phaseCard('admissibilite', 'Admissibilité', state.settings.dateAdmissibilite)}${phaseCard('admission', 'Admission', state.settings.dateAdmission)}</div>
-      <div class="card" style="margin-top:16px"><h3>À votre objectif de ${goal} / jour</h3>
+      <div class="card" style="margin-top:16px"><h2 class="h3">À votre objectif de ${goal} / jour</h2>
         <p class="hint">${unseen ? `Premier passage des ${unseen} sujets restants terminé vers le <strong>${frDate(C.addDays(t, Math.ceil(unseen / goal)))}</strong> (les révisions du jour comptent aussi dans l'objectif : prévoyez une marge).` : 'Tous les sujets ont été vus au moins une fois.'}</p></div>
       <div class="section-heading"><h2>Reste à voir</h2></div>
       <div class="card">${data.rubriques.map((r) => {
@@ -421,21 +507,23 @@
         ${line('Fusionner une sauvegarde', 'Pour passer du téléphone à l\'ordinateur : la modification la plus récente de chaque sujet est gardée.', '<button class="btn btn-outline" data-action="import" data-v="merge">Fusionner</button>')}
         ${line('Restaurer une sauvegarde', 'Remplace tout ce qui est sur cet appareil.', '<button class="btn btn-outline" data-action="import" data-v="replace">Restaurer</button>')}
         ${line('Tableur', 'Liste des sujets avec niveaux et notes (CSV)', '<button class="btn btn-outline" data-action="csv">Télécharger</button>')}
+        ${line('Rappel dans votre agenda', 'Fichier .ics : une séance chaque jour et vos dates de concours', '<span class="inline"><input type="time" class="form-input" id="ics-time" value="20:00" aria-label="Heure du rappel"><button class="btn btn-outline" data-action="ics">Télécharger</button></span>')}
+        ${line('Checklist papier', 'Les 437 sujets avec cases à cocher', '<button class="btn btn-outline" data-action="print-list">Imprimer</button>')}
         ${line('Programme officiel', 'PDF de la commission pédagogique', '<a class="btn btn-outline" href="Programme-concours-internat-residanat-Decembre-2026-VF.pdf" target="_blank" rel="noopener">Ouvrir le PDF</a>')}
         ${line('Remise à zéro', 'Efface progression et notes', '<button class="btn btn-danger" data-action="reset">Tout effacer</button>')}
         <input type="file" id="import-file" accept="application/json,.json" class="hidden">
       </div>
-      <div class="card shortcuts" style="margin-top:16px"><h3>Raccourcis clavier</h3>
+      <div class="card shortcuts" style="margin-top:16px"><h2 class="h3">Raccourcis clavier</h2>
         <p><kbd>/</kbd> rechercher · dans une fiche : <kbd>0</kbd>–<kbd>3</kbd> niveau, <kbd>F</kbd> favori, <kbd>D</kbd> difficile, <kbd>←</kbd> <kbd>→</kbd> sujet précédent / suivant, <kbd>Échap</kbd> fermer</p></div>`;
     },
   };
 
-  const gradeButtons = (id) => {
+  const gradeButtons = (id, action = 'grade') => {
     const u = user(id);
     return `<div class="grades">${GRADES.map((g, i) => {
       const p = C.planReview(u, i, today(), examFor(byId[id]));
       const n = C.daysBetween(today(), p.nextReview);
-      return `<button class="grade grade-${i}" data-action="grade" data-id="${id}" data-v="${i}"><strong>${g}</strong><small>J+${n}</small></button>`;
+      return `<button class="grade grade-${i}" data-action="${action}" data-id="${id}" data-v="${i}"><strong>${g}</strong><small>J+${n}</small></button>`;
     }).join('')}</div>`;
   };
 
@@ -452,12 +540,14 @@
       return;
     }
     const narrowed = !!query.trim() || filters.rubrique !== 'all' || Object.entries(filters).some(([k, v]) => k !== 'rubrique' && v !== 'all' && v !== false);
+    const context = JSON.stringify([query, filters, phase]);
+    if (context !== shutFor) { shut.clear(); shutFor = context; }
     if (view === 'accordion') {
       box.innerHTML = data.rubriques.map((r) => {
         const items = list.filter((s) => s.rubrique === r.id);
         if (!items.length) return '';
         const st = stats(items);
-        const isOpen = narrowed || open.has(r.id);
+        const isOpen = narrowed ? !shut.has(r.id) : open.has(r.id);
         let body = '';
         if (isOpen) {
           // Seules les rubriques ouvertes sont construites (rapide sur téléphone)
@@ -503,7 +593,8 @@
     const main = $('#app-main');
     main.innerHTML = pages[route]();
     if (route === 'programme') renderResults();
-    if (route === 'draw' && draw.id) tickChrono();
+    if (route === 'draw' && draw.id) tickChrono(draw.started, draw.stopped);
+    if (route === 'exam' && exam && exam.i < exam.ids.length) tickChrono(exam.mark, exam.stopped);
     $$('[data-route]').forEach((el) => {
       const on = el.dataset.route === route;
       el.classList.toggle('active', on);
@@ -525,15 +616,15 @@
     if (modalId) renderModal();
   }
 
-  function tickChrono() {
+  function tickChrono(from, to) {
     const paint = () => {
       const el = $('#chrono');
       if (!el) return;
-      const sec = Math.floor(((draw.stopped || Date.now()) - draw.started) / 1000);
+      const sec = Math.floor(((to || Date.now()) - from) / 1000);
       el.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
     };
     paint();
-    if (!draw.stopped) drawTimer = setInterval(paint, 500);
+    if (!to) drawTimer = setInterval(paint, 500);
   }
 
   function drawSubject() {
@@ -547,8 +638,58 @@
     if (!rest.length) { draw.seen = []; rest = pool; }
     const pick = rest[Math.floor(Math.random() * rest.length)];
     draw.seen.push(pick.id);
-    Object.assign(draw, { id: pick.id, started: Date.now(), stopped: 0 });
+    Object.assign(draw, { id: pick.id, started: Date.now(), stopped: 0, graded: false });
     render();
+  }
+
+  // ---------- Séance guidée et concours blanc ----------
+  function startSession(onlyDue) {
+    const due = dueList().map((s) => s.id);
+    const fresh = onlyDue ? [] : C.pickNew(data.sujets, state, Math.max(0, state.settings.dailyGoal - todayCount())).map((s) => s.id);
+    const queue = due.concat(fresh);
+    if (!queue.length) { toast('Rien à travailler pour le moment : objectif atteint.'); return; }
+    session = { queue, i: 0, done: [], shown: false };
+    go('session');
+  }
+
+  function startExam(p) {
+    const ids = data.rubriques.filter((r) => r.phase === p).map((r) => {
+      const pool = data.sujets.filter((s) => s.rubrique === r.id);
+      return pool[Math.floor(Math.random() * pool.length)].id;
+    });
+    const now = Date.now();
+    exam = { phase: p, ids, i: 0, started: now, mark: now, stopped: 0, grades: [] };
+    refresh();
+  }
+
+  function gradeExam(grade) {
+    review(exam.ids[exam.i], grade);
+    exam.grades.push(grade);
+    exam.i++;
+    const end = exam.stopped;
+    if (exam.i < exam.ids.length) { exam.mark = Date.now(); exam.stopped = 0; }
+    else {
+      exam.stopped = end;
+      exam.score = Math.round((exam.grades.reduce((a, b) => a + b, 0) / (3 * exam.ids.length)) * 100);
+      state.exams.push({ at: exam.started, date: today(), phase: exam.phase, score: exam.score, seconds: Math.round((end - exam.started) / 1000), count: exam.ids.length });
+      save();
+    }
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function printChecklist() {
+    const box = (on) => `<span class="pbox">${on ? '✓' : ''}</span>`;
+    $('#print-area').innerHTML = `<h1>${esc(data.meta.titre)}</h1><p>${esc(data.meta.version)} · Cases : lu, consolidé, maîtrisé</p>` + data.rubriques.map((r) => {
+      let spec = '';
+      return `<h2>${esc(r.nom)}</h2><ul>${data.sujets.filter((s) => s.rubrique === r.id).map((s) => {
+        const head = s.specialite && s.specialite !== spec ? `<li class="pspec">${esc((spec = s.specialite))}</li>` : '';
+        const n = user(s.id).status;
+        return `${head}<li>${box(n >= 1)}${box(n >= 2)}${box(n >= 3)} ${s.numero}. ${esc(s.titre)}</li>`;
+      }).join('')}</ul>`;
+    }).join('');
+    document.body.classList.add('print-list');
+    window.print();
   }
 
   // ---------- Fiche sujet ----------
@@ -582,9 +723,10 @@
       <h2 class="modal-title" id="modal-title">${esc(s.titre)}</h2>
       <div class="modal-section"><span class="modal-label">Niveau de maîtrise</span><div class="status-selector">${STATUS.map((l, n) => `<button class="status-opt ${u.status === n ? 'active' : ''}" aria-pressed="${u.status === n}" data-action="status" data-id="${s.id}" data-status="${n}" data-v="${n}"><span class="st-dot"></span>${l}</button>`).join('')}</div></div>
       <div class="modal-section modal-toggles">${toggle('fav', ICON.star, 'Favori')}${toggle('hard', ICON.warn, 'Difficile')}${toggle('frequent', ICON.bolt, 'Fréquent au concours')}</div>
-      <div class="modal-section"><span class="modal-label">Réviser maintenant</span>${gradeButtons(s.id)}<p class="hint">${u.nextReview ? `Prochaine révision : ${frDate(u.nextReview)}` : 'Aucune révision planifiée.'}</p></div>
+      <div class="modal-section"><span class="modal-label">Réviser maintenant</span>${gradeButtons(s.id)}<p class="hint">${u.nextReview ? `Prochaine révision : ${frDate(u.nextReview)}` : 'Aucune révision planifiée.'}${u.reps ? ` · ${plural(u.reps, 'révision')} faite${u.reps > 1 ? 's' : ''}${u.lapses ? `, ${u.lapses} oubli${u.lapses > 1 ? 's' : ''}` : ''}` : ''}</p></div>
       <div class="modal-section"><div class="modal-label-row"><label for="modal-note" class="modal-label">Note personnelle</label><span class="note-saved-hint" id="note-hint">Sauvegarde auto</span></div>
         <textarea id="modal-note" class="modal-textarea" rows="6" placeholder="Plan de l'exposé, points clés, pièges, mnémotechniques, liens…">${esc(u.note)}</textarea>
+        ${u.note.trim() ? '' : `<button class="btn btn-outline btn-sm outline-btn" data-action="outline" data-id="${s.id}">Insérer un plan d'exposé</button>`}
         <div class="note-links" id="note-links">${noteLinks(u.note)}</div></div>
       ${s.lies && s.lies.length ? `<div class="modal-section"><span class="modal-label">Sujets liés</span><div class="linked-list">${s.lies.filter((x) => byId[x]).map((x) => `<button class="linked-item" data-action="open" data-id="${x}"><span>${esc(byId[x].titre)}</span><span class="mini-tag" style="color:${rub[byId[x].rubrique].couleur}">${esc(rub[byId[x].rubrique].nom)}</span></button>`).join('')}</div></div>` : ''}
     </div>`;
@@ -601,7 +743,11 @@
     const back = $(`#app-main [data-action="open"][data-id="${id}"]`) || lastFocus;
     if (back && back.isConnected) back.focus({ preventScroll: true });
   }
-  const closeModal = () => (history.state && history.state.modal ? history.back() : hideModal());
+  let closing = false;
+  function closeModal() {
+    if (closing) return;
+    if (history.state && history.state.modal) { closing = true; history.back(); } else hideModal();
+  }
 
   // ---------- Fichiers ----------
   function download(name, content, type) {
@@ -646,11 +792,17 @@
   }
 
   // ---------- Événements ----------
+  function clearSearch() {
+    query = '';
+    $('#global-search').value = '';
+    $('#clear-search').classList.add('hidden');
+  }
+
   function go(r) {
     if (modalId) { modalId = null; $('#subject-modal').classList.add('hidden'); document.body.classList.remove('modal-open'); }
     route = r;
-    if (r !== 'programme' && query) { query = ''; $('#global-search').value = ''; $('#clear-search').classList.add('hidden'); }
-    history.pushState({}, '', `#/${r}`);
+    if (r !== 'programme') clearSearch();
+    if (location.hash !== `#/${r}`) history.pushState({}, '', `#/${r}`);
     render();
     window.scrollTo(0, 0);
   }
@@ -660,6 +812,7 @@
     jump: (el) => {
       phase = el.dataset.phase;
       filters = blankFilters();
+      clearSearch();
       if (el.dataset.rub) { filters.rubrique = el.dataset.rub; open.add(el.dataset.rub); }
       go('programme');
     },
@@ -669,7 +822,7 @@
     bm: (el) => { bookmarkTab = el.dataset.v; refresh(); },
     'toggle-filters': () => { filtersOpen = !filtersOpen; refresh(); },
     'reset-filters': () => { filters = blankFilters(); phase = 'all'; query = ''; $('#global-search').value = ''; $('#clear-search').classList.add('hidden'); refresh(); },
-    accordion: (el) => { const r = el.dataset.rub; const isOpen = el.getAttribute('aria-expanded') === 'true'; if (isOpen) open.delete(r); else open.add(r); 
+    accordion: (el) => { const r = el.dataset.rub; const isOpen = el.getAttribute('aria-expanded') === 'true'; if (isOpen) { open.delete(r); shut.add(r); } else { open.add(r); shut.delete(r); }
       if (isOpen) { el.closest('.accordion-group').classList.remove('open'); el.setAttribute('aria-expanded', 'false'); } else refresh(); },
     cycle: (el) => {
       const id = el.dataset.id, next = (user(id).status + 1) % 4, undo = snapshot([id]);
@@ -688,10 +841,29 @@
     grade: (el) => {
       const id = el.dataset.id, undo = snapshot([id]);
       const plan = review(id, +el.dataset.v);
-      if (route === 'draw' && !modalId) drawSubject(); else refresh();
-      toast(`Prochaine révision le ${frDate(plan.nextReview, { day: 'numeric', month: 'long' })}`, undo);
+      if (id === draw.id && draw.stopped) draw.graded = true;
+      const inSession = session && session.queue[session.i] === id;
+      if (inSession) { session.done.push(+el.dataset.v); session.i++; session.shown = false; }
+      if (route === 'draw' && !modalId) drawSubject();
+      else { refresh(); if (inSession && !modalId) window.scrollTo(0, 0); }
+      toast(`Prochaine révision le ${frDate(plan.nextReview, { day: 'numeric', month: 'long' })}`, !inSession ? undo : () => {
+        const at = session ? session.queue.lastIndexOf(id, session.i - 1) : -1;
+        if (at === session?.i - 1) { session.i = at; session.done.pop(); session.shown = true; }
+        undo();
+      });
     },
     draw: () => drawSubject(),
+    'map-mode': (el) => { mapMode = el.dataset.v; refresh(); },
+    'start-session': (el) => startSession(el.dataset.v === 'due'),
+    reveal: () => { session.shown = true; refresh(); },
+    skip: () => { session.i++; session.shown = false; render(); },
+    'start-exam': (el) => startExam(el.dataset.v),
+    'exam-stop': () => { exam.stopped = Date.now(); render(); },
+    'exam-grade': (el) => gradeExam(+el.dataset.v),
+    'quit-exam': () => { if (exam.i < exam.ids.length && exam.i > 0 && !confirm('Abandonner ce concours blanc ?')) return; exam = null; render(); },
+    outline: (el) => { patch(el.dataset.id, { note: C.outline(byId[el.dataset.id]) }); renderModal(); $('#modal-note').focus(); },
+    ics: () => download('rappel-internat.ics', C.calendar({ today: today(), time: $('#ics-time').value, admissibilite: state.settings.dateAdmissibilite, admission: state.settings.dateAdmission, url: location.href.split('#')[0] }), 'text/calendar'),
+    'print-list': () => printChecklist(),
     stop: () => { draw.stopped = Date.now(); render(); },
     open: (el) => openSubject(el.dataset.id),
     step: (el) => { const id = modalList[modalList.indexOf(modalId) + +el.dataset.v]; if (id) openSubject(id); },
@@ -708,10 +880,12 @@
     },
   };
 
+  const isDark = () => state.settings.theme === 'dark' || (state.settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+
   function applyTheme() {
     const t = state.settings.theme;
     document.documentElement.setAttribute('data-theme', t);
-    const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    const dark = isDark();
     $('#theme-icon-sun').classList.toggle('hidden', !dark);
     $('#theme-icon-moon').classList.toggle('hidden', dark);
     $('meta[name="theme-color"]').content = dark ? '#0F172A' : '#002465';
@@ -743,8 +917,10 @@
         render();
       } else if (el.dataset.setting) {
         const k = el.dataset.setting;
+        if (el.value === '' && k === 'dailyGoal') { el.value = state.settings.dailyGoal; return; }
         state.settings[k] = el.value;
         state = C.normalizeState(state);
+        if (k.startsWith('date')) capReviews();
         if (k === 'defaultView') view = state.settings.defaultView;
         save(); applyTheme(); updateChrome();
         if (k === 'dailyGoal') el.value = state.settings.dailyGoal;
@@ -794,20 +970,27 @@
         else if (e.key === 'ArrowRight') pick('[data-action="step"][data-v="1"]');
         return;
       }
+      if (route === 'session' && session && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const el = e.key === ' ' && !session.shown && !e.target.closest('button') ? $('[data-action="reveal"]') : /^[1-4]$/.test(e.key) && session.shown ? $(`#app-main [data-action="grade"][data-v="${e.key - 1}"]`) : null;
+        if (el) { e.preventDefault(); return el.click(); }
+      }
       if (e.key === '/' && !typing && !e.ctrlKey) { e.preventDefault(); search.focus(); }
       else if (e.key === 'Escape' && typing) document.activeElement.blur();
     });
 
     window.addEventListener('popstate', () => {
+      closing = false;
       const [r, id] = parseHash();
       if (modalId && !id) return hideModal();
       route = r;
+      if (r !== 'programme') clearSearch();
       if (id) { if (!modalId) { modalId = id; modalList = [id]; } else modalId = id; renderModal(); $('#subject-modal').classList.remove('hidden'); document.body.classList.add('modal-open'); }
       render();
     });
 
-    $('#btn-theme-toggle').onclick = () => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; save(); applyTheme(); };
+    $('#btn-theme-toggle').onclick = () => { state.settings.theme = isDark() ? 'light' : 'dark'; save(); refresh(); };
     $('#btn-print').onclick = () => window.print();
+    window.addEventListener('afterprint', () => document.body.classList.remove('print-list'));
     window.addEventListener('beforeprint', () => { if (route === 'programme' && view === 'accordion') { data.rubriques.forEach((r) => open.add(r.id)); renderResults(); } });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
     // Deux onglets ouverts : on recharge l'état au lieu de s'écraser
@@ -861,7 +1044,7 @@
       if (id) openSubject(id);
     } catch (err) {
       console.error(err);
-      $('#app-main').innerHTML = '<div class="card empty-state"><h3>Impossible de charger le programme</h3><p>Vérifiez votre connexion puis rechargez la page.</p></div>';
+      $('#app-main').innerHTML = '<div class="card empty-state"><h2 class="h3">Impossible de charger le programme</h2><p>Vérifiez votre connexion puis rechargez la page.</p></div>';
     }
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   }

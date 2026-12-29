@@ -39,3 +39,20 @@ test('séance du jour : priorités puis rubriques', () => {
   const st = { sujets: { a2: { status: 0, frequent: true } } };
   assert.deepStrictEqual(C.pickNew(list, st, 3).map((s) => s.id), ['a2', 'b1', 'a1']);
 });
+
+test('un objectif vide ne devient pas 1', () => {
+  assert.strictEqual(C.normalizeState({ settings: { dailyGoal: '' } }).settings.dailyGoal, 5);
+});
+
+test('plan d’exposé selon le type de question', () => {
+  assert.match(C.outline({ titre: 'Le péricarde', rubrique: 'anatomie' }), /Rapports/);
+  assert.match(C.outline({ titre: 'Conduite à tenir devant une noyade', rubrique: 'urgences-medicales', phase: 'admission' }), /Gestes immédiats/);
+});
+
+test('agenda : rappel jusqu’au dernier concours', () => {
+  const ics = C.calendar({ today: '2026-12-29', time: '07:30', admissibilite: '2027-03-15', admission: '2027-05-01', url: 'https://a.example/x,y' });
+  assert.match(ics, /DTSTART:20261229T073000\r\n/);
+  assert.match(ics, /UNTIL=20270501T235959/);
+  assert.match(ics, /DESCRIPTION:https:\/\/a\.example\/x\\,y/);
+  assert.strictEqual(ics.match(/BEGIN:VEVENT/g).length, 3);
+});
