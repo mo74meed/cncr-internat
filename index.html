@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#002465">
+  <meta name="theme-color" content="#F5F7FA">
   <meta name="description" content="Checklist interactive du Programme Commun des Concours d'Internat & Résidanat — Médecine (437 sujets, révision espacée, planning et suivi).">
   <title>Internat &amp; Résidanat — Checklist Programme</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg">
@@ -11,7 +11,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Internat">
   <link rel="manifest" href="manifest.json">
-  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/instrument-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -19,38 +20,24 @@
   <div class="app-shell">
     <!-- Sidebar (Desktop) -->
     <aside class="sidebar" aria-label="Navigation principale">
-      <div class="sidebar-brand">
-        <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 40 40" fill="none">
-            <defs>
-              <linearGradient id="brandGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#002465"/>
-                <stop offset="1" stop-color="#1E4B94"/>
-              </linearGradient>
-            </defs>
-            <rect width="40" height="40" rx="12" fill="url(#brandGrad)"/>
-            <circle cx="20" cy="20" r="12" stroke="rgba(255,255,255,0.2)" stroke-width="2.5"/>
-            <path d="M20 8a12 12 0 0 1 11.4 8.3" stroke="#E03131" stroke-width="2.5" stroke-linecap="round"/>
-            <path d="M14.5 20.5l3.8 3.8 7.5-8" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </div>
+      <div class="brand">
+        <img src="icon.svg" alt="" width="34" height="34">
         <div class="brand-text">
           <span class="brand-title">Internat &amp; Résidanat</span>
           <span class="brand-sub" id="program-version-badge">Décembre 2026</span>
         </div>
       </div>
 
-      <div class="sidebar-section-label">Navigation</div>
       <nav class="sidebar-nav">
-        <button class="nav-item" data-route="dashboard"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.6"/><rect x="14" y="3" width="7" height="5" rx="1.6"/><rect x="14" y="12" width="7" height="9" rx="1.6"/><rect x="3" y="16" width="7" height="5" rx="1.6"/></svg></span><span>Tableau de bord</span></button>
-        <button class="nav-item" data-route="programme"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></span><span>Programme</span><span class="nav-badge" id="badge-total-sujets">437</span></button>
-        <button class="nav-item" data-route="map"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></span><span>Carte</span></button>
-        <button class="nav-item" data-route="reviews"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>Révisions</span><span class="nav-badge accent hidden" data-due></span></button>
-        <button class="nav-item" data-route="draw"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8.5 8.5h.01M15.5 15.5h.01M12 12h.01M15.5 8.5h.01M8.5 15.5h.01" stroke-linecap="round" stroke-width="2.6"/></svg></span><span>Tirage au sort</span></button>
-        <button class="nav-item" data-route="exam"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2h8M12 14V9"/><circle cx="12" cy="14" r="8"/></svg></span><span>Concours blanc</span></button>
-        <button class="nav-item" data-route="bookmarks"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></span><span>Mes listes</span></button>
-        <button class="nav-item" data-route="planning"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></span><span>Planning</span></button>
-        <button class="nav-item" data-route="settings"><span class="nav-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></span><span>Réglages</span></button>
+        <button class="nav-item" data-route="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.6"/><rect x="14" y="3" width="7" height="5" rx="1.6"/><rect x="14" y="12" width="7" height="9" rx="1.6"/><rect x="3" y="16" width="7" height="5" rx="1.6"/></svg><span>Aujourd’hui</span></button>
+        <button class="nav-item" data-route="programme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Programme</span><span class="nav-badge" id="badge-total-sujets">437</span></button>
+        <button class="nav-item" data-route="map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Carte</span></button>
+        <button class="nav-item" data-route="reviews"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Révisions</span><span class="nav-badge accent hidden" data-due></span></button>
+        <button class="nav-item" data-route="draw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8.5 8.5h.01M15.5 15.5h.01M12 12h.01M15.5 8.5h.01M8.5 15.5h.01" stroke-linecap="round" stroke-width="2.6"/></svg><span>Tirage au sort</span></button>
+        <button class="nav-item" data-route="exam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 2h8M12 14V9"/><circle cx="12" cy="14" r="8"/></svg><span>Concours blanc</span></button>
+        <button class="nav-item" data-route="bookmarks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg><span>Mes listes</span></button>
+        <button class="nav-item" data-route="planning"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span>Planning</span></button>
+        <button class="nav-item" data-route="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Réglages</span></button>
       </nav>
 
       <div class="sidebar-footer">
@@ -64,18 +51,19 @@
           </div>
           <span class="mini-progress-sub" id="sidebar-sub">0 / 437 sujets</span>
         </div>
-        <div class="sidebar-streak-row" id="sidebar-streak">
-          <span class="streak-flame" aria-hidden="true">🔥</span>
-          <span id="sidebar-streak-text">Série : 0 jour</span>
-        </div>
+        <div id="sidebar-streak"><span id="sidebar-streak-text">Série : 0 jour</span></div>
       </div>
     </aside>
 
     <!-- Main Content -->
     <div class="main-wrapper">
       <header class="topbar">
+        <div class="brand">
+          <img src="icon.svg" alt="" width="34" height="34">
+          <div class="brand-text"><span class="brand-title">Internat &amp; Résidanat</span></div>
+        </div>
         <div class="topbar-search-wrap">
-          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           <input type="search" id="global-search" class="search-input" placeholder="Rechercher un sujet…" aria-label="Rechercher un sujet">
           <kbd class="search-kbd" aria-hidden="true">/</kbd>
           <button id="clear-search" class="clear-search-btn hidden" title="Effacer la recherche" aria-label="Effacer la recherche">&times;</button>
@@ -85,6 +73,7 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span class="hide-sm">Installer</span>
           </button>
+          <button class="btn-icon only-mobile btn-search" data-action="search" title="Rechercher" aria-label="Rechercher"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></button>
           <button class="btn-icon only-mobile" data-route="bookmarks" title="Mes listes" aria-label="Mes listes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></button>
           <button class="btn-icon only-mobile" data-route="settings" title="Réglages" aria-label="Réglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
           <button id="btn-print" class="btn-icon hide-sm" title="Imprimer la vue actuelle" aria-label="Imprimer">
@@ -107,7 +96,7 @@
 
     <!-- Bottom Navigation (Mobile) -->
     <nav class="bottom-nav" aria-label="Navigation mobile">
-      <button class="bottom-nav-item" data-route="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.6"/><rect x="14" y="3" width="7" height="5" rx="1.6"/><rect x="14" y="12" width="7" height="9" rx="1.6"/><rect x="3" y="16" width="7" height="5" rx="1.6"/></svg><span>Accueil</span></button>
+      <button class="bottom-nav-item" data-route="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.6"/><rect x="14" y="3" width="7" height="5" rx="1.6"/><rect x="14" y="12" width="7" height="9" rx="1.6"/><rect x="3" y="16" width="7" height="5" rx="1.6"/></svg><span>Aujourd’hui</span></button>
       <button class="bottom-nav-item" data-route="programme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Programme</span></button>
       <button class="bottom-nav-item" data-route="reviews"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Réviser</span><span class="mobile-count hidden" data-due></span></button>
       <button class="bottom-nav-item" data-route="draw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8.5 8.5h.01M15.5 15.5h.01M12 12h.01M15.5 8.5h.01M8.5 15.5h.01" stroke-linecap="round" stroke-width="2.6"/></svg><span>Tirage</span></button>

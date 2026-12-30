@@ -18,14 +18,6 @@
     left: '<path d="m15 18-6-6 6-6"/>',
     right: '<path d="m9 18 6-6-6-6"/>',
   };
-  const RUB_ICON = {
-    anatomie: '<circle cx="12" cy="5" r="3"/><path d="M12 8v8M7 11h10M9 22l3-6 3 6"/>',
-    biologie: '<path d="M9 3h6M10 3v6.5L5 19a2 2 0 0 0 1.8 2.9h10.4A2 2 0 0 0 19 19l-5-9.5V3M7.5 15h9"/>',
-    'pathologies-medicales': '<path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1M8 15a6 6 0 0 0 12 0v-3"/><circle cx="20" cy="10" r="2"/>',
-    'pathologies-chirurgicales': '<path d="M18 3l3 3-9.500 9.500L6 18l2.500-5.500L18 3zM4 21h8"/>',
-    'urgences-medicales': '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
-    'urgences-chirurgicales': '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM12 8v8M8 12h8"/>',
-  };
 
   let data, byId, rub, state;
   let route = 'dashboard';
@@ -47,6 +39,7 @@
   let session = null; // { queue, i, done, shown }
   let exam = null;    // { phase, ids, i, started, mark, stopped, grades }
   let mapMode = 'level';
+  let cardKey = '';
   let deferredPrompt = null;
 
   const $ = (s, el = document) => el.querySelector(s);
@@ -195,14 +188,16 @@
   }
 
   // ---------- Fragments ----------
-  const pill = (id) => `<button class="status-pill status-${user(id).status}" data-action="cycle" data-id="${id}" title="Changer le niveau" aria-label="Niveau : ${STATUS[user(id).status]}. Toucher pour changer"><span class="st-dot"></span>${STATUS[user(id).status]}</button>`;
+  const meter = '<span class="meter" aria-hidden="true"><i></i><i></i><i></i></span>';
+  const pill = (id) => `<button class="status-pill status-${user(id).status}" data-action="cycle" data-id="${id}" title="Changer le niveau" aria-label="Niveau : ${STATUS[user(id).status]}. Toucher pour changer">${meter}${STATUS[user(id).status]}</button>`;
   const toggles = (id) => {
     const u = user(id);
     return `<button class="icon-toggle ${u.fav ? 'active-fav' : ''}" data-action="flag" data-flag="fav" data-id="${id}" aria-pressed="${u.fav}" aria-label="Favori" title="Favori">${svg(ICON.star, u.fav ? 'currentColor' : 'none')}</button>
       <button class="icon-toggle ${u.hard ? 'active-hard' : ''}" data-action="flag" data-flag="hard" data-id="${id}" aria-pressed="${u.hard}" aria-label="Difficile" title="Difficile">${svg(ICON.warn)}</button>`;
   };
 
-  function row(s, { showRub = false, showSpec = true } = {}) {
+  // `compact` : file de l'accueil (les marques favori / difficile restent dans la fiche)
+  function row(s, { showRub = false, showSpec = true, compact = false } = {}) {
     const u = user(s.id);
     const r = rub[s.rubrique];
     const tags = [
@@ -210,21 +205,26 @@
       showSpec && s.specialite ? `<span class="mini-tag">${esc(s.specialite)}</span>` : '',
       u.frequent ? '<span class="mini-tag freq">Fréquent</span>' : '',
       u.note.trim() ? '<span class="mini-tag note-tag">Note</span>' : '',
-      C.isDue(u, today()) ? '<span class="mini-tag due">À réviser</span>' : '',
+      !compact && C.isDue(u, today()) ? '<span class="mini-tag due">À réviser</span>' : '',
     ].join('');
-    return `<div class="subject-row lvl-${u.status}" data-row="${s.id}" style="${tint(r.couleur)}">
+    return `<div class="subject-row${compact ? ' compact' : ''}" data-row="${s.id}" style="${tint(r.couleur)}">
       <span class="subject-num">${s.numero}</span>
       <button class="subject-main" data-action="open" data-id="${s.id}">
         <span class="subject-title">${highlight(s.titre)}</span>
         ${tags ? `<span class="subject-tags">${tags}</span>` : ''}
       </button>
-      <div class="subject-actions">${toggles(s.id)}${pill(s.id)}</div>
+      <div class="subject-actions">${compact ? '' : toggles(s.id)}${pill(s.id)}</div>
     </div>`;
   }
 
   const header = (title, sub, extra = '') => `<div class="page-header"><div><h1 class="page-title">${title}</h1><p class="page-subtitle">${sub}</p></div>${extra}</div>`;
-  const empty = (icon, title, text, action = '') => `<div class="card empty-state"><div class="empty-icon">${svg(icon)}</div><h2 class="h3">${title}</h2><p>${text}</p>${action}</div>`;
+  const empty = (icon, title, text, action = '') => `<div class="sheet empty-state"><div class="empty-icon">${svg(icon)}</div><h2>${title}</h2><p>${text}</p>${action}</div>`;
   const bar = (pct, color) => `<div class="progress-track"><div class="progress-fill" style="width:${pct}%${color ? `;background:${color}` : ''}"></div></div>`;
+  // Barre de répartition par niveau (maîtrisé, consolidé, lu)
+  const stack = (st) => `<span class="stack" aria-hidden="true">${[3, 2, 1].map((i) => `<i class="l${i}" style="width:${(st.counts[i] / st.total) * 100}%"></i>`).join('')}</span>`;
+  // Un trait par sujet, dans l'ordre du programme
+  const ticks = (list) => `<span class="ticks" aria-hidden="true">${list.map((s) => `<i class="l${user(s.id).status}"></i>`).join('')}</span>`;
+  const legendLevels = () => STATUS.map((l, i) => `<span><i class="l${i}"></i>${l}</span>`).join('');
   const segmented = (name, current, options) => `<div class="segmented" role="group">${options.map(([v, l]) => `<button class="seg-btn ${v === current ? 'active' : ''}" aria-pressed="${v === current}" data-action="${name}" data-v="${v}">${l}</button>`).join('')}</div>`;
 
   function heatmap() {
@@ -255,7 +255,7 @@
       if (i < 14) days[i].n++;
     });
     const max = Math.max(1, ...days.map((x) => x.n));
-    return `<div class="forecast">${days.map((x, i) => `<div class="fc-col" title="${frDate(x.d)} : ${plural(x.n, 'révision')}"><span>${x.n || ''}</span><i style="height:${Math.max(3, (x.n / max) * 70)}px" class="${i === 0 ? 'now' : ''}"></i><small>${i === 0 ? 'Auj.' : new Date(x.d + 'T12:00:00').getDate()}</small></div>`).join('')}</div>`;
+    return `<div class="forecast">${days.map((x, i) => `<div class="fc-col" title="${frDate(x.d)} : ${plural(x.n, 'révision')}"><span>${x.n || ''}</span><i style="height:${Math.max(3, (x.n / max) * 70)}px" class="${i === 0 ? 'now-day' : ''}"></i><small>${i === 0 ? 'Auj.' : new Date(x.d + 'T12:00:00').getDate()}</small></div>`).join('')}</div>`;
   }
 
   // ---------- Pages ----------
@@ -267,70 +267,83 @@
       const done = todayCount();
       const fresh = C.pickNew(data.sujets, state, Math.max(0, goal - done));
       const streak = C.streak(state.log, today());
-      const R = 56, circ = 2 * Math.PI * R;
+      const total = due.length + fresh.length;
+      const first = due[0] || fresh[0];
+      const firstRun = !all.seen && !Object.keys(state.log).length;
       const count = (date) => {
         if (!date) return '—';
         const n = C.daysBetween(today(), date);
         return n > 0 ? `J-${n}` : n === 0 ? 'Jour J' : 'Passée';
       };
       const backupOld = all.seen >= 10 && (!state.lastBackup || C.daysBetween(state.lastBackup, today()) >= 14);
-      const phaseCard = (p, label, color) => {
-        const st = stats(data.sujets.filter((s) => s.phase === p));
-        return `<button class="card phase-card" style="--phase-color:${color}" data-action="jump" data-phase="${p}">
-          <div class="phase-card-top"><span class="phase-pill">${label}</span><strong class="tabular">${st.pct}%</strong></div>
-          ${bar(st.raw, color)}
-          <div class="rubrique-footer"><span>${st.counts[3]} maîtrisés</span><span><strong>${st.seen}</strong> / ${st.total} vus</span></div></button>`;
+      const dateLabel = frDate(today(), { weekday: 'long', day: 'numeric', month: 'long' });
+
+      const headline = !total ? 'Objectif du jour atteint' : firstRun ? (total > 1 ? `Vos ${total} premiers sujets sont prêts` : 'Votre premier sujet est prêt') : `${plural(total, 'sujet')} à travailler`;
+      const detail = !total ? 'Aucune révision en attente. Vous pouvez vous arrêter là, ou tirer un sujet au sort.'
+        : firstRun ? 'Lisez-les puis notez votre rappel : chacun reviendra au bon moment, à J+1, J+3, J+7 et au-delà.'
+        : `${[due.length ? `<b>${plural(due.length, 'révision')}</b>` : '', fresh.length ? `<b>${fresh.length > 1 ? `${fresh.length} nouveaux sujets` : '1 nouveau sujet'}</b>` : ''].filter(Boolean).join(' et ')}. On commence par «\u00a0${esc(first.titre.length > 70 ? first.titre.slice(0, 68).trim() + '…' : first.titre)}\u00a0».`;
+      const dayMeter = goal <= 30 ? Array.from({ length: goal }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')
+        : `<i class="on" style="flex:${Math.min(done, goal)}"></i><i style="flex:${Math.max(0, goal - done)}"></i>`;
+
+      const phaseBlock = (p, label, date) => {
+        const list = data.sujets.filter((s) => s.phase === p);
+        const st = stats(list);
+        return `<div class="phase">
+          <div class="phase-head">
+            <button class="phase-name" data-action="jump" data-phase="${p}"><strong>${label}</strong><span>${st.seen} sur ${st.total} vus, ${st.counts[3]} ${st.counts[3] > 1 ? 'maîtrisés' : 'maîtrisé'} (${st.pct} %)</span></button>
+            <button class="countdown" data-action="go" data-v="settings"><span class="sr-only">Modifier la date, ${label} : </span><strong>${count(date)}</strong><small>${date ? frDate(date, { day: 'numeric', month: 'short' }) : 'à définir'}</small></button>
+          </div>
+          ${data.rubriques.filter((r) => r.phase === p).map((r) => {
+            const items = data.sujets.filter((s) => s.rubrique === r.id);
+            const rs = stats(items);
+            return `<button class="rub-row" style="${tint(r.couleur)}" data-action="jump" data-phase="${p}" data-rub="${r.id}">
+              <span class="rub-line"><span class="rub-name">${esc(r.nom)}</span><span class="rub-count">${rs.seen}/${rs.total} vus</span><span class="rub-pct">${rs.pct} %</span></span>
+              ${ticks(items)}</button>`;
+          }).join('')}
+        </div>`;
       };
 
-      return `
-      <div class="hero-banner">
-        <div class="ring-wrap">
-          <svg class="ring-svg" viewBox="0 0 138 138"><circle class="ring-bg-hero" cx="69" cy="69" r="${R}"/><circle class="ring-fg-hero" cx="69" cy="69" r="${R}" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - all.raw / 100)}"/></svg>
-          <div class="ring-label"><span class="ring-pct">${all.pct}%</span><span class="ring-sub">Maîtrise</span></div>
+      const queue = (title, list, extra = '') => `<div class="queue-head"><h2>${title}</h2>${extra}</div>
+        <div class="sheet rows queue">${list.map((s) => row(s, { showRub: true, showSpec: false, compact: true })).join('')}</div>`;
+
+      return `<div class="home">
+      <div class="home-col">
+        <section class="now" aria-label="Séance du jour">
+          <div class="now-meta"><span>${dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1)}</span>${streak ? `<span>${plural(streak, 'jour')} d'affilée</span>` : ''}</div>
+          <h1>${headline}</h1>
+          <p class="now-detail">${detail}</p>
+          <div class="day"><span class="day-meter" aria-hidden="true">${dayMeter}</span><span class="tabular">${done} sur ${goal} aujourd'hui</span></div>
+          ${total ? '<button class="btn btn-primary btn-lg" data-action="start-session">Lancer la séance guidée</button>'
+            : '<button class="btn btn-ghost btn-lg" data-action="go" data-v="draw">Tirer un sujet</button>'}
+        </section>
+
+        ${firstRun ? `<ul class="sheet rows setup">
+          ${!state.settings.dateAdmissibilite ? '<li><span>Vos dates de concours, pour le compte à rebours et le rythme conseillé</span><button class="link" data-action="go" data-v="settings">Ajouter</button></li>' : ''}
+          <li><span>Déjà avancé ? Marquez « Lu » une spécialité entière</span><button class="link" data-action="go" data-v="programme">Programme</button></li>
+          <li><span>Nouvel appareil ? Reprenez votre sauvegarde</span><button class="link" data-action="go" data-v="settings">Restaurer</button></li>
+        </ul>` : !state.settings.dateAdmissibilite ? '<div class="notice"><span>Ajoutez vos dates de concours pour obtenir le compte à rebours et le rythme conseillé.</span><button class="btn btn-sm btn-outline" data-action="go" data-v="settings">Ajouter les dates</button></div>' : ''}
+        ${backupOld ? `<div class="notice"><span>Votre progression n'existe que dans ce navigateur. ${state.lastBackup ? `Dernière sauvegarde : ${frDate(state.lastBackup)}.` : 'Aucune sauvegarde pour le moment.'}</span><button class="btn btn-sm btn-outline" data-action="export">Sauvegarder</button></div>` : ''}
+
+        ${due.length ? queue('À réviser', due.slice(0, 3), `<button class="link" data-action="go" data-v="reviews">Voir les ${due.length}</button>`) : ''}
+        ${fresh.length ? queue('Nouveaux sujets proposés', fresh.slice(0, 8)) : ''}
+      </div>
+
+      <div class="home-col">
+        <section class="atlas">
+          <div class="atlas-head"><h2>Le programme</h2><span class="atlas-score">${all.pct} %</span></div>
+          <p class="form-sub">${all.seen} ${all.seen > 1 ? 'sujets vus' : 'sujet vu'} sur ${all.total}, ${all.counts[3]} ${all.counts[3] > 1 ? 'maîtrisés' : 'maîtrisé'}. Un trait par sujet.</p>
+          <div class="legend">${legendLevels()}</div>
+          ${phaseBlock('admissibilite', 'Admissibilité', state.settings.dateAdmissibilite)}${phaseBlock('admission', 'Admission', state.settings.dateAdmission)}
+        </section>
+
+        <div class="tools">
+          <button class="sheet" data-action="go" data-v="map"><strong>Carte du programme</strong><span>Vos ${data.sujets.length} sujets d'un coup d'œil</span></button>
+          <button class="sheet" data-action="go" data-v="exam"><strong>Concours blanc</strong><span>Un sujet par rubrique, chronométré</span></button>
         </div>
-        <div class="hero-content">
-          <h1 class="hero-title">Tableau de bord</h1>
-          <p class="hero-subtitle">${all.seen} ${all.seen > 1 ? 'sujets vus' : 'sujet vu'} sur ${all.total} · ${all.counts[3]} ${all.counts[3] > 1 ? 'maîtrisés' : 'maîtrisé'}</p>
-          <div class="stacked-bar" aria-hidden="true">${[3, 2, 1].map((i) => `<div class="stacked-seg seg-${i}" style="width:${(all.counts[i] / all.total) * 100}%"></div>`).join('')}</div>
-          <div class="hero-countdown">
-            <button data-action="go" data-v="settings"><small>Admissibilité</small><strong>${count(state.settings.dateAdmissibilite)}</strong></button>
-            <button data-action="go" data-v="settings"><small>Admission</small><strong>${count(state.settings.dateAdmission)}</strong></button>
-            <div><small>Série</small><strong>${plural(streak, 'jour')}</strong></div>
-          </div>
-        </div>
-      </div>
 
-      ${!state.settings.dateAdmissibilite ? `<div class="notice"><span>Ajoutez vos dates de concours pour obtenir le compte à rebours et le rythme conseillé.</span><button class="btn btn-sm btn-primary" data-action="go" data-v="settings">Ajouter les dates</button></div>` : ''}
-      ${backupOld ? `<div class="notice"><span>Votre progression n'existe que dans ce navigateur. ${state.lastBackup ? `Dernière sauvegarde : ${frDate(state.lastBackup)}.` : 'Aucune sauvegarde pour le moment.'}</span><button class="btn btn-sm btn-outline" data-action="export">Sauvegarder</button></div>` : ''}
-
-      <div class="section-heading"><h2>Séance du jour</h2><span class="tabular">${done} / ${goal}</span></div>
-      <div class="card today">
-        <div class="today-progress">${bar(Math.min(100, (done / goal) * 100), 'var(--accent-red)')}</div>
-        ${due.length || fresh.length ? `<div class="today-start"><button class="btn btn-primary btn-lg" data-action="start-session">Lancer la séance guidée</button></div>` : ''}
-        ${due.length ? `<div class="today-head"><h2 class="h3">${plural(due.length, 'révision')} en attente</h2><button class="btn btn-sm btn-outline" data-action="go" data-v="reviews">Voir tout</button></div>${due.slice(0, 3).map((s) => row(s, { showRub: true, showSpec: false })).join('')}` : ''}
-        ${fresh.length ? `<div class="today-head"><h2 class="h3">Nouveaux sujets proposés</h2></div>${fresh.map((s) => row(s, { showRub: true, showSpec: false })).join('')}` : ''}
-        ${!due.length && !fresh.length ? `<div class="today-done">${svg(ICON.check)}<div><strong>Séance terminée.</strong><br>Objectif atteint et aucune révision en attente.</div></div>` : ''}
-      </div>
-
-      <div class="tools">
-        <button class="card" data-action="go" data-v="map"><strong>Carte du programme</strong><span>Vos 437 sujets d'un coup d'œil</span></button>
-        <button class="card" data-action="go" data-v="exam"><strong>Concours blanc</strong><span>Un sujet par rubrique, chronométré</span></button>
-      </div>
-
-      <div class="section-heading"><h2>Par phase</h2></div>
-      <div class="grid-2">${phaseCard('admissibilite', 'Phase 1 · Admissibilité', 'var(--navy)')}${phaseCard('admission', 'Phase 2 · Admission', 'var(--accent-red)')}</div>
-
-      <div class="section-heading"><h2>Par rubrique</h2></div>
-      <div class="grid-3">${data.rubriques.map((r) => {
-        const st = stats(data.sujets.filter((s) => s.rubrique === r.id));
-        return `<button class="card rubrique-card" style="${tint(r.couleur)}" data-action="jump" data-phase="${r.phase}" data-rub="${r.id}">
-          <div class="rubrique-title-group"><span class="rubrique-icon-badge">${svg(RUB_ICON[r.id] || ICON.note)}</span><div><div class="rubrique-name">${esc(r.nom)}</div><div class="rubrique-phase-sub">${st.total} sujets</div></div><strong class="rub-pct">${st.pct}%</strong></div>
-          ${bar(st.raw, r.couleur)}
-          <div class="rubrique-footer"><span><strong>${st.counts[3]}</strong> maîtrisés</span><span>${st.seen} / ${st.total} vus</span></div></button>`;
-      }).join('')}</div>
-
-      <div class="section-heading"><h2>Activité</h2><span>Meilleure série : ${plural(C.bestStreak(state.log), 'jour')}</span></div>
-      <div class="card">${heatmap()}</div>`;
+        <div class="section-heading"><h2>Activité</h2><span>Meilleure série : ${plural(C.bestStreak(state.log), 'jour')}</span></div>
+        <div class="sheet pad">${heatmap()}</div>
+      </div></div>`;
     },
 
     programme() {
@@ -341,45 +354,46 @@
       const option = (v, l, cur) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
       const chip = (k, l) => `<button class="filter-chip ${filters[k] ? 'active' : ''}" aria-pressed="${filters[k]}" data-action="chip" data-v="${k}">${l}</button>`;
       return `
-      ${header('Programme', '<span class="tabular" id="result-count"></span>', segmented('view', view, [['accordion', 'Liste'], ['table', 'Tableau'], ['cards', 'Cartes']]))}
-      <div class="tabs-bar">${segmented('phase', phase, [['all', `Tout ${count('all')}`], ['admissibilite', `Admissibilité ${count('admissibilite')}`], ['admission', `Admission ${count('admission')}`]])}
+      ${header('Programme', '<span class="tabular" id="result-count"></span>')}
+      <div class="tabs-bar">${segmented('phase', phase, [['all', `Tout <small>${count('all')}</small>`], ['admissibilite', `Admissibilité <small>${count('admissibilite')}</small>`], ['admission', `Admission <small>${count('admission')}</small>`]])}
         <button class="btn btn-outline filters-toggle" data-action="toggle-filters" aria-expanded="${filtersOpen}">Filtres${active ? ` (${active})` : ''}</button></div>
       <div class="filters-bar ${filtersOpen ? 'open' : ''}">
         <select class="filter-select" data-filter="rubrique" aria-label="Rubrique">${option('all', 'Toutes les rubriques', filters.rubrique)}${data.rubriques.filter((r) => phase === 'all' || r.phase === phase).map((r) => option(r.id, r.nom, filters.rubrique)).join('')}</select>
         ${specs.length ? `<select class="filter-select" data-filter="specialite" aria-label="Spécialité">${option('all', 'Toutes les spécialités', filters.specialite)}${specs.map((sp) => option(sp, sp, filters.specialite)).join('')}</select>` : ''}
         <select class="filter-select" data-filter="status" aria-label="Niveau">${option('all', 'Tous les niveaux', filters.status)}${STATUS.map((l, i) => option(i, l, filters.status)).join('')}</select>
         ${chip('fav', '★ Favoris')}${chip('hard', 'Difficiles')}${chip('frequent', 'Fréquents')}${chip('note', 'Avec note')}${chip('due', 'À réviser')}
-        ${active || query ? '<button class="btn btn-sm btn-outline" data-action="reset-filters">Réinitialiser</button>' : ''}
+        ${active || query ? '<button class="link" data-action="reset-filters">Réinitialiser</button>' : ''}
+        ${segmented('view', view, [['accordion', 'Liste'], ['table', 'Tableau'], ['cards', 'Cartes']])}
       </div>
       <div id="results"></div>`;
     },
 
     reviews() {
       const due = dueList();
-      return header('Révisions', `Révision espacée : ${C.INTERVALS.map((n) => 'J+' + n).join(' · ')}`) + (due.length ? `
+      return header('Révisions', `Intervalles : ${C.INTERVALS.map((n) => 'J+' + n).join(', ')}`,
+        due.length ? '<button class="btn btn-primary" data-action="start-session" data-v="due">Réviser un par un</button>' : '') + (due.length ? `
         <p class="hint">Rappelez-vous le sujet de mémoire, ouvrez-le si besoin, puis notez votre rappel.</p>
-        <p><button class="btn btn-primary" data-action="start-session" data-v="due">Réviser un par un</button></p>
-        <div class="review-list">${due.map((s) => {
+        <div class="sheet rows">${due.map((s) => {
           const u = user(s.id), r = rub[s.rubrique], late = C.daysBetween(u.nextReview, today());
-          return `<div class="card review-card" style="${tint(r.couleur)}">
+          return `<div class="review-card" style="${tint(r.couleur)}">
             <button class="subject-main" data-action="open" data-id="${s.id}"><span class="subject-title">${esc(s.titre)}</span>
-              <span class="subject-tags"><span class="mini-tag tint">${esc(r.nom)} ${s.numero}</span>${late > 0 ? `<span class="mini-tag freq">${plural(late, 'jour')} de retard</span>` : ''}</span></button>
+              <span class="subject-tags"><span class="mini-tag tint">${esc(r.nom)} ${s.numero}</span>${late > 0 ? `<span class="mini-tag late">${plural(late, 'jour')} de retard</span>` : ''}</span></button>
             ${gradeButtons(s.id)}</div>`;
         }).join('')}</div>` : empty(ICON.check, 'Aucune révision en attente', 'Les sujets que vous marquez « Lu » reviennent ici au bon moment.', '<button class="btn btn-primary" data-action="go" data-v="programme">Ouvrir le programme</button>'))
-        + `<div class="section-heading"><h2>Les 14 prochains jours</h2></div><div class="card">${forecast()}</div>`;
+        + `<div class="section-heading"><h2>Les 14 prochains jours</h2></div><div class="sheet pad">${forecast()}</div>`;
     },
 
     draw() {
       const s = draw.id && byId[draw.id];
       const option = (v, l, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`;
       return header('Tirage au sort', 'Un sujet au hasard, comme le jour du concours : exposez-le de mémoire, chrono en marche.') + `
-      <div class="filters-bar open">
+      <div class="focus"><div class="filters-bar draw-filters">
         <select class="filter-select" data-draw="phase" aria-label="Phase">${option('all', 'Toutes les phases', draw.phase)}${data.phases.map((p) => option(p.id, p.nom, draw.phase)).join('')}</select>
         <select class="filter-select" data-draw="rubrique" aria-label="Rubrique">${option('all', 'Toutes les rubriques', draw.rubrique)}${data.rubriques.filter((r) => draw.phase === 'all' || r.phase === draw.phase).map((r) => option(r.id, r.nom, draw.rubrique)).join('')}</select>
         <select class="filter-select" data-draw="pool" aria-label="Sujets">${option('all', 'Tous les sujets', draw.pool)}${option('seen', 'Déjà vus', draw.pool)}${option('new', 'Non vus', draw.pool)}${option('hard', 'Difficiles', draw.pool)}${option('frequent', 'Fréquents', draw.pool)}</select>
       </div>
-      <div class="card draw-card" ${s ? `style="${tint(rub[s.rubrique].couleur)}"` : ''}>
-        ${s ? `<span class="mini-tag tint">${esc(rub[s.rubrique].nom)}${s.specialite ? ' · ' + esc(s.specialite) : ''} · n° ${s.numero}</span>
+      <div class="sheet draw-card" ${s ? `style="${tint(rub[s.rubrique].couleur)}"` : ''}>
+        ${s ? `<span class="mini-tag tint">${esc(rub[s.rubrique].nom)}${s.specialite ? ', ' + esc(s.specialite) : ''}, n° ${s.numero}</span>
           <h2>${esc(s.titre)}</h2>
           <div class="chrono tabular" id="chrono">00:00</div>
           ${draw.stopped ? `
@@ -388,7 +402,7 @@
             <div class="draw-actions"><button class="btn btn-primary" data-action="draw">Sujet suivant</button><button class="btn btn-outline" data-action="open" data-id="${s.id}">Ouvrir la fiche</button></div>`
           : `<div class="draw-actions"><button class="btn btn-primary" data-action="stop">J'ai terminé</button><button class="btn btn-outline" data-action="draw">Passer</button></div>`}`
         : `<h2>Prêt ?</h2><p class="hint">Choisissez le périmètre ci-dessus puis tirez un sujet.</p><div class="draw-actions"><button class="btn btn-primary btn-lg" data-action="draw">Tirer un sujet</button></div>`}
-      </div>`;
+      </div></div>`;
     },
 
     map() {
@@ -402,11 +416,11 @@
       const legend = mapMode === 'level' ? STATUS.map((l, i) => `<span><i class="lv-${i}"></i>${l}</span>`).join('') + '<span><i class="is-due"></i>À réviser</span>'
         : ['Rien à signaler', 'Difficile ou oublié 1 fois', 'Oublié 2 fois', 'Oublié 3 fois ou plus'].map((l, i) => `<span><i class="wk-${i}"></i>${l}</span>`).join('');
       return header('Carte du programme', 'Les 437 sujets en un coup d\'œil. Touchez une case pour ouvrir la fiche.', segmented('map-mode', mapMode, [['level', 'Niveau'], ['weak', 'Points faibles']]))
-        + `<div class="legend">${legend}</div>` + data.rubriques.map((r) => {
+        + `<div class="legend map-page-legend">${legend}</div>` + data.rubriques.map((r) => {
           const items = data.sujets.filter((s) => s.rubrique === r.id);
           const specs = [...new Set(items.map((s) => s.specialite || ''))];
           const st = stats(items);
-          return `<section class="card map-card" style="${tint(r.couleur)}"><h2 class="h3">${esc(r.nom)} <small class="tabular">${st.seen}/${st.total}</small></h2>${specs.map((sp) => `${sp ? `<div class="map-spec">${esc(sp)}</div>` : ''}<div class="map-grid">${items.filter((s) => (s.specialite || '') === sp).map(cell).join('')}</div>`).join('')}</section>`;
+          return `<section class="sheet pad map-card" style="${tint(r.couleur)}"><h2><span class="swatch"></span>${esc(r.nom)} <small class="tabular">${st.seen}/${st.total}</small></h2>${specs.map((sp) => `${sp ? `<div class="map-spec">${esc(sp)}</div>` : ''}<div class="map-grid">${items.filter((s) => (s.specialite || '') === sp).map(cell).join('')}</div>`).join('')}</section>`;
         }).join('');
     },
 
@@ -415,13 +429,13 @@
       if (session.i >= session.queue.length) {
         const n = session.done.length;
         return header('Séance terminée', `${plural(n, 'sujet')} travaillé${n > 1 ? 's' : ''}.`)
-          + `<div class="card draw-card"><div class="summary">${GRADES.map((g, i) => `<div class="grade grade-${i}"><strong>${session.done.filter((x) => x === i).length}</strong><small>${g}</small></div>`).join('')}</div>
+          + `<div class="sheet draw-card"><div class="summary">${GRADES.map((g, i) => `<div class="grade grade-${i}"><strong>${session.done.filter((x) => x === i).length}</strong><small>${g}</small></div>`).join('')}</div>
           <div class="draw-actions"><button class="btn btn-primary" data-action="go" data-v="dashboard">Retour à l'accueil</button><button class="btn btn-outline" data-action="start-session">Nouvelle séance</button></div></div>`;
       }
       const id = session.queue[session.i], s = byId[id], u = user(id), r = rub[s.rubrique];
-      return `<div class="session-top">${bar((session.i / session.queue.length) * 100)}<span class="tabular">${session.i + 1} / ${session.queue.length}</span></div>
-        <div class="card draw-card" style="${tint(r.couleur)}">
-          <span class="mini-tag tint">${esc(r.nom)}${s.specialite ? ' · ' + esc(s.specialite) : ''} · n° ${s.numero}${u.status ? '' : ' · nouveau'}</span>
+      return `<h1 class="sr-only">Séance guidée</h1><div class="session-top">${bar((session.i / session.queue.length) * 100)}<span class="tabular">${session.i + 1} / ${session.queue.length}</span></div>
+        <div class="sheet draw-card" style="${tint(r.couleur)}">
+          <span class="mini-tag tint">${esc(r.nom)}${s.specialite ? ', ' + esc(s.specialite) : ''}, n° ${s.numero}</span>${u.status ? '' : ' <span class="mini-tag due">Nouveau</span>'}
           <h2>${esc(s.titre)}</h2>
           ${session.shown ? `${u.note.trim() ? `<div class="draw-note">${linkify(u.note)}</div>` : '<p class="hint">Aucune note pour ce sujet. Ouvrez la fiche pour en ajouter une.</p>'}
             <p class="hint">${u.status ? 'Comment était votre rappel ?' : 'Après votre lecture, comment le sentez-vous ?'}</p>${gradeButtons(id)}`
@@ -434,17 +448,17 @@
 
     exam() {
       const past = state.exams.slice().reverse().slice(0, 8);
-      const history_ = past.length ? `<div class="section-heading"><h2>Vos derniers concours blancs</h2></div><div class="card">${past.map((e) => `<div class="form-row"><span>${frDate(e.date)} · ${e.phase === 'admission' ? 'Admission' : 'Admissibilité'} · ${plural(e.count, 'sujet')}</span><strong class="tabular">${e.score} % · ${Math.round(e.seconds / 60)} min</strong></div>`).join('')}</div>` : '';
+      const history_ = past.length ? `<div class="section-heading"><h2>Vos derniers concours blancs</h2></div><div class="sheet rows">${past.map((e) => `<div class="form-row"><span>${frDate(e.date)}, ${e.phase === 'admission' ? 'admission' : 'admissibilité'}, ${plural(e.count, 'sujet')}</span><strong class="tabular">${e.score} % en ${Math.round(e.seconds / 60)} min</strong></div>`).join('')}</div>` : '';
       if (!exam) return header('Concours blanc', 'Un sujet tiré dans chaque rubrique de la phase, à exposer à la suite. Le score est votre auto-évaluation.') + `
-        <div class="grid-2">${data.phases.map((p) => `<div class="card"><h2 class="h3">${esc(p.nom)}</h2><p class="hint">${data.rubriques.filter((r) => r.phase === p.id).map((r) => esc(r.nom)).join(' · ')}</p><button class="btn btn-primary" data-action="start-exam" data-v="${p.id}">Commencer</button></div>`).join('')}</div>${history_}`;
+        <div class="exam-grid">${data.phases.map((p) => `<div class="sheet pad exam-phase"><h2>${esc(p.nom)}</h2><ul>${data.rubriques.filter((r) => r.phase === p.id).map((r) => `<li style="${tint(r.couleur)}"><span class="swatch"></span>${esc(r.nom)}</li>`).join('')}</ul><button class="btn btn-primary" data-action="start-exam" data-v="${p.id}">Commencer</button></div>`).join('')}</div>${history_}`;
       if (exam.i >= exam.ids.length) {
         return header('Résultat', `${plural(exam.ids.length, 'sujet')} en ${Math.round((exam.stopped - exam.started) / 60000)} min.`)
-          + `<div class="card draw-card"><div class="chrono">${exam.score} %</div>${exam.ids.map((id, i) => `<button class="linked-item" data-action="open" data-id="${id}"><span>${esc(byId[id].titre)}</span><span class="mini-tag grade-${exam.grades[i]}">${GRADES[exam.grades[i]]}</span></button>`).join('')}
-          <div class="draw-actions" style="margin-top:16px"><button class="btn btn-primary" data-action="quit-exam">Terminer</button></div></div>`;
+          + `<div class="sheet draw-card"><div class="chrono">${exam.score} %</div>${exam.ids.map((id, i) => `<button class="linked-item" data-action="open" data-id="${id}"><span>${esc(byId[id].titre)}</span><span class="mini-tag grade-${exam.grades[i]}">${GRADES[exam.grades[i]]}</span></button>`).join('')}
+          <div class="draw-actions quiet"><button class="btn btn-primary" data-action="quit-exam">Terminer</button></div></div>`;
       }
       const s = byId[exam.ids[exam.i]], r = rub[s.rubrique], u = user(s.id);
-      return `<div class="session-top">${bar((exam.i / exam.ids.length) * 100)}<span class="tabular">${exam.i + 1} / ${exam.ids.length}</span></div>
-        <div class="card draw-card" style="${tint(r.couleur)}"><span class="mini-tag tint">${esc(r.nom)}</span><h2>${esc(s.titre)}</h2>
+      return `<h1 class="sr-only">Concours blanc en cours</h1><div class="session-top">${bar((exam.i / exam.ids.length) * 100)}<span class="tabular">${exam.i + 1} / ${exam.ids.length}</span></div>
+        <div class="sheet draw-card" style="${tint(r.couleur)}"><span class="mini-tag tint">${esc(r.nom)}</span><h2>${esc(s.titre)}</h2>
         <div class="chrono tabular" id="chrono">00:00</div>
         ${exam.stopped ? `${u.note.trim() ? `<div class="draw-note">${linkify(u.note)}</div>` : ''}<p class="hint">Évaluez votre exposé.</p>${gradeButtons(s.id, 'exam-grade')}`
           : '<div class="draw-actions"><button class="btn btn-primary btn-lg" data-action="exam-stop">J\'ai terminé</button></div>'}
@@ -459,7 +473,7 @@
       });
       if (bookmarkTab === 'weak') list.sort((a, b) => user(b.id).lapses - user(a.id).lapses);
       return header('Mes listes', 'Favoris, sujets difficiles, fréquents au concours et notes.', segmented('bm', bookmarkTab, [['fav', 'Favoris'], ['weak', 'Faibles'], ['hard', 'Difficiles'], ['frequent', 'Fréquents'], ['note', 'Notes']]))
-        + (list.length ? `<div class="accordion-group">${list.map((s) => row(s, { showRub: true })).join('')}</div>`
+        + (list.length ? `<div class="sheet rows">${list.map((s) => row(s, { showRub: true })).join('')}</div>`
           : empty(ICON.star, 'Liste vide', 'Marquez des sujets depuis le programme ou leur fiche.'));
     },
 
@@ -475,18 +489,18 @@
         else body = `<div class="kpi-value">${plan.perDay} <small>nouveaux sujets / jour</small></div>
           <p class="hint">${st.counts[0]} non vus, ${plan.days} jours avant le ${frDate(date)}. Calcul sur ${plan.studyDays} jours : le dernier cinquième reste aux révisions.</p>
           ${plan.perDay > state.settings.dailyGoal ? `<button class="btn btn-outline btn-sm" data-action="set-goal" data-v="${Math.min(100, plan.perDay)}">Passer mon objectif à ${Math.min(100, plan.perDay)} / jour</button>` : ''}`;
-        return `<div class="card"><h2 class="h3">${label}</h2>${body}</div>`;
+        return `<div class="sheet pad pace"><h2>${label}</h2>${body}</div>`;
       };
       const unseen = stats(data.sujets).counts[0];
       const goal = state.settings.dailyGoal;
       return header('Planning', 'Calculé à partir de vos dates et de votre progression.') + `
       <div class="grid-2">${phaseCard('admissibilite', 'Admissibilité', state.settings.dateAdmissibilite)}${phaseCard('admission', 'Admission', state.settings.dateAdmission)}</div>
-      <div class="card" style="margin-top:16px"><h2 class="h3">À votre objectif de ${goal} / jour</h2>
-        <p class="hint">${unseen ? `Premier passage des ${unseen} sujets restants terminé vers le <strong>${frDate(C.addDays(t, Math.ceil(unseen / goal)))}</strong> (les révisions du jour comptent aussi dans l'objectif : prévoyez une marge).` : 'Tous les sujets ont été vus au moins une fois.'}</p></div>
+      <div class="section-heading"><h2>À votre objectif de ${goal} / jour</h2></div><div class="sheet pad">
+        <p>${unseen ? `Premier passage des ${unseen} sujets restants terminé vers le <strong>${frDate(C.addDays(t, Math.ceil(unseen / goal)))}</strong> (les révisions du jour comptent aussi dans l'objectif : prévoyez une marge).` : 'Tous les sujets ont été vus au moins une fois.'}</p></div>
       <div class="section-heading"><h2>Reste à voir</h2></div>
-      <div class="card">${data.rubriques.map((r) => {
+      <div class="sheet rows">${data.rubriques.map((r) => {
         const st = stats(data.sujets.filter((s) => s.rubrique === r.id));
-        return `<div class="plan-row"><span class="rubrique-dot" style="background:${r.couleur}"></span><strong>${esc(r.nom)}</strong><span class="tabular">${st.counts[0]} / ${st.total}</span>${bar((st.seen / st.total) * 100, r.couleur)}</div>`;
+        return `<div class="plan-row" style="${tint(r.couleur)}"><span class="swatch"></span><strong>${esc(r.nom)}</strong><span class="tabular">${st.counts[0]} / ${st.total}</span>${bar((st.seen / st.total) * 100, r.couleur)}</div>`;
       }).join('')}</div>`;
     },
 
@@ -494,27 +508,35 @@
       const s = state.settings;
       const select = (key, opts) => `<select class="form-input" id="set-${key}" data-setting="${key}">${opts.map(([v, l]) => `<option value="${v}" ${s[key] === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
       const line = (title, sub, control, id) => `<div class="form-row"><div><label ${id ? `for="${id}"` : ''}><strong>${title}</strong></label>${sub ? `<div class="form-sub">${sub}</div>` : ''}</div>${control}</div>`;
-      return header('Réglages', 'Tout reste dans votre navigateur. Aucun compte, aucun serveur.') + `
-      <div class="card">
+      return `<div class="settings">` + header('Réglages', 'Tout reste dans votre navigateur. Aucun compte, aucun serveur.') + `
+      <div class="section-heading"><h2>Concours et affichage</h2></div>
+      <div class="sheet rows">
         ${line('Date d\'admissibilité', '', `<input type="date" class="form-input" id="set-dateAdmissibilite" data-setting="dateAdmissibilite" value="${s.dateAdmissibilite}">`, 'set-dateAdmissibilite')}
         ${line('Date d\'admission', '', `<input type="date" class="form-input" id="set-dateAdmission" data-setting="dateAdmission" value="${s.dateAdmission}">`, 'set-dateAdmission')}
         ${line('Objectif quotidien', 'Sujets travaillés par jour', `<input type="number" class="form-input" id="set-dailyGoal" data-setting="dailyGoal" min="1" max="100" value="${s.dailyGoal}">`, 'set-dailyGoal')}
         ${line('Thème', '', select('theme', [['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Système']]), 'set-theme')}
         ${line('Vue du programme', '', select('defaultView', [['accordion', 'Liste'], ['table', 'Tableau'], ['cards', 'Cartes']]), 'set-defaultView')}
       </div>
-      <div class="card" style="margin-top:16px">
+      <div class="section-heading"><h2>Sauvegarde</h2></div>
+      <div class="sheet rows">
         ${line('Sauvegarder', state.lastBackup ? `Dernière sauvegarde : ${frDate(state.lastBackup)}` : 'Fichier JSON avec progression et notes', '<button class="btn btn-primary" data-action="export">Exporter</button>')}
         ${line('Fusionner une sauvegarde', 'Pour passer du téléphone à l\'ordinateur : la modification la plus récente de chaque sujet est gardée.', '<button class="btn btn-outline" data-action="import" data-v="merge">Fusionner</button>')}
         ${line('Restaurer une sauvegarde', 'Remplace tout ce qui est sur cet appareil.', '<button class="btn btn-outline" data-action="import" data-v="replace">Restaurer</button>')}
+        <input type="file" id="import-file" accept="application/json,.json" class="hidden">
+      </div>
+      <div class="section-heading"><h2>Exporter et imprimer</h2></div>
+      <div class="sheet rows">
         ${line('Tableur', 'Liste des sujets avec niveaux et notes (CSV)', '<button class="btn btn-outline" data-action="csv">Télécharger</button>')}
         ${line('Rappel dans votre agenda', 'Fichier .ics : une séance chaque jour et vos dates de concours', '<span class="inline"><input type="time" class="form-input" id="ics-time" value="20:00" aria-label="Heure du rappel"><button class="btn btn-outline" data-action="ics">Télécharger</button></span>')}
         ${line('Checklist papier', 'Les 437 sujets avec cases à cocher', '<button class="btn btn-outline" data-action="print-list">Imprimer</button>')}
         ${line('Programme officiel', 'PDF de la commission pédagogique', '<a class="btn btn-outline" href="Programme-concours-internat-residanat-Decembre-2026-VF.pdf" target="_blank" rel="noopener">Ouvrir le PDF</a>')}
-        ${line('Remise à zéro', 'Efface progression et notes', '<button class="btn btn-danger" data-action="reset">Tout effacer</button>')}
-        <input type="file" id="import-file" accept="application/json,.json" class="hidden">
       </div>
-      <div class="card shortcuts" style="margin-top:16px"><h2 class="h3">Raccourcis clavier</h2>
-        <p><kbd>/</kbd> rechercher · dans une fiche : <kbd>0</kbd>–<kbd>3</kbd> niveau, <kbd>F</kbd> favori, <kbd>D</kbd> difficile, <kbd>←</kbd> <kbd>→</kbd> sujet précédent / suivant, <kbd>Échap</kbd> fermer</p></div>`;
+      <div class="section-heading"><h2>Zone sensible</h2></div>
+      <div class="sheet rows">
+        ${line('Remise à zéro', 'Efface progression et notes', '<button class="btn btn-danger" data-action="reset">Tout effacer</button>')}
+      </div>
+      <div class="keys shortcuts"><div class="section-heading"><h2>Raccourcis clavier</h2></div>
+        <p><kbd>/</kbd> rechercher. Dans une fiche : <kbd>0</kbd> à <kbd>3</kbd> niveau, <kbd>F</kbd> favori, <kbd>D</kbd> difficile, <kbd>←</kbd> <kbd>→</kbd> sujet précédent ou suivant, <kbd>Échap</kbd> fermer.</p></div></div>`;
     },
   };
 
@@ -562,10 +584,10 @@
             body += row(s, { showSpec: false });
           });
         }
-        return `<section class="accordion-group ${isOpen ? 'open' : ''}" style="${tint(r.couleur)}">
+        return `<section class="accordion-group ${isOpen ? 'open' : ''}">
           <button class="accordion-header" data-action="accordion" data-rub="${r.id}" aria-expanded="${isOpen}">
-            <span class="accordion-title-wrap"><span class="rubrique-icon-badge sm">${svg(RUB_ICON[r.id] || ICON.note)}</span><span class="accordion-title">${esc(r.nom)}</span></span>
-            <span class="accordion-meta"><span class="accordion-mini-bar"><span class="accordion-mini-fill" style="width:${st.raw}%;background:${r.couleur}"></span></span><span class="rubrique-count">${st.seen}/${st.total}</span><span class="accordion-chevron">${svg(ICON.chevron)}</span></span>
+            <span class="swatch" style="${tint(r.couleur)}"></span><span class="accordion-title">${esc(r.nom)}</span>
+            ${stack(st)}<span class="rubrique-count">${st.seen}/${st.total}</span><span class="accordion-chevron">${svg(ICON.chevron)}</span>
           </button><div class="accordion-body">${body}</div></section>`;
       }).join('');
     } else if (view === 'table') {
@@ -592,6 +614,11 @@
     clearInterval(drawTimer);
     const main = $('#app-main');
     main.innerHTML = pages[route]();
+    document.body.dataset.page = route;
+    // La fiche ne « glisse » que lorsqu'elle change de sujet
+    const key = route === 'session' && session ? `s${session.i}` : route === 'exam' && exam ? `e${exam.i}` : route === 'draw' && draw.id ? `d${draw.id}` : '';
+    if (key && key !== cardKey) { const card = $('.draw-card', main); if (card) card.classList.add('enter'); }
+    cardKey = key;
     if (route === 'programme') renderResults();
     if (route === 'draw' && draw.id) tickChrono(draw.started, draw.stopped);
     if (route === 'exam' && exam && exam.i < exam.ids.length) tickChrono(exam.mark, exam.stopped);
@@ -717,18 +744,18 @@
     if (noteFocused) return;
     const toggle = (flag, icon, label) => `<button class="toggle-chip ${u[flag] ? 'active' : ''}" aria-pressed="${u[flag]}" data-action="flag" data-flag="${flag}" data-id="${s.id}">${svg(icon)}<span>${label}</span></button>`;
     $('#modal-card').setAttribute('style', tint(r.couleur));
-    $('#modal-card').innerHTML = `<div class="modal-accent-bar"></div><div class="modal-body">
-      <div class="modal-header"><div class="modal-badges"><span class="mini-tag tint">${esc(r.nom)} ${s.numero}</span>${s.specialite ? `<span class="mini-tag">${esc(s.specialite)}</span>` : ''}</div>
+    $('#modal-card').innerHTML = `<div class="modal-header"><div class="modal-badges"><span class="mini-tag tint">${esc(r.nom)} ${s.numero}</span>${s.specialite ? `<span class="mini-tag">${esc(s.specialite)}</span>` : ''}</div>
         <div class="modal-nav"><button class="btn-icon" data-action="step" data-v="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Sujet précédent">${svg(ICON.left)}</button><button class="btn-icon" data-action="step" data-v="1" ${i >= modalList.length - 1 ? 'disabled' : ''} aria-label="Sujet suivant">${svg(ICON.right)}</button><button class="btn-icon modal-close-btn" id="modal-close" data-action="close" aria-label="Fermer">&times;</button></div></div>
+      <div class="modal-body">
       <h2 class="modal-title" id="modal-title">${esc(s.titre)}</h2>
-      <div class="modal-section"><span class="modal-label">Niveau de maîtrise</span><div class="status-selector">${STATUS.map((l, n) => `<button class="status-opt ${u.status === n ? 'active' : ''}" aria-pressed="${u.status === n}" data-action="status" data-id="${s.id}" data-status="${n}" data-v="${n}"><span class="st-dot"></span>${l}</button>`).join('')}</div></div>
-      <div class="modal-section modal-toggles">${toggle('fav', ICON.star, 'Favori')}${toggle('hard', ICON.warn, 'Difficile')}${toggle('frequent', ICON.bolt, 'Fréquent au concours')}</div>
-      <div class="modal-section"><span class="modal-label">Réviser maintenant</span>${gradeButtons(s.id)}<p class="hint">${u.nextReview ? `Prochaine révision : ${frDate(u.nextReview)}` : 'Aucune révision planifiée.'}${u.reps ? ` · ${plural(u.reps, 'révision')} faite${u.reps > 1 ? 's' : ''}${u.lapses ? `, ${u.lapses} oubli${u.lapses > 1 ? 's' : ''}` : ''}` : ''}</p></div>
+      <div class="modal-section"><span class="modal-label">Niveau de maîtrise</span><div class="status-selector">${STATUS.map((l, n) => `<button class="status-opt ${u.status === n ? 'active' : ''}" aria-pressed="${u.status === n}" data-action="status" data-id="${s.id}" data-status="${n}" data-v="${n}">${l}</button>`).join('')}</div></div>
+      <div class="modal-toggles">${toggle('fav', ICON.star, 'Favori')}${toggle('hard', ICON.warn, 'Difficile')}${toggle('frequent', ICON.bolt, 'Fréquent au concours')}</div>
+      <div class="modal-section"><span class="modal-label">Réviser maintenant</span>${gradeButtons(s.id)}<p class="hint">${u.nextReview ? `Prochaine révision : ${frDate(u.nextReview)}` : 'Aucune révision planifiée.'}${u.reps ? `. ${plural(u.reps, 'révision')} faite${u.reps > 1 ? 's' : ''}${u.lapses ? `, ${u.lapses} oubli${u.lapses > 1 ? 's' : ''}` : ''}` : ''}</p></div>
       <div class="modal-section"><div class="modal-label-row"><label for="modal-note" class="modal-label">Note personnelle</label><span class="note-saved-hint" id="note-hint">Sauvegarde auto</span></div>
         <textarea id="modal-note" class="modal-textarea" rows="6" placeholder="Plan de l'exposé, points clés, pièges, mnémotechniques, liens…">${esc(u.note)}</textarea>
         ${u.note.trim() ? '' : `<button class="btn btn-outline btn-sm outline-btn" data-action="outline" data-id="${s.id}">Insérer un plan d'exposé</button>`}
         <div class="note-links" id="note-links">${noteLinks(u.note)}</div></div>
-      ${s.lies && s.lies.length ? `<div class="modal-section"><span class="modal-label">Sujets liés</span><div class="linked-list">${s.lies.filter((x) => byId[x]).map((x) => `<button class="linked-item" data-action="open" data-id="${x}"><span>${esc(byId[x].titre)}</span><span class="mini-tag" style="color:${rub[byId[x].rubrique].couleur}">${esc(rub[byId[x].rubrique].nom)}</span></button>`).join('')}</div></div>` : ''}
+      ${s.lies && s.lies.length ? `<div class="modal-section"><span class="modal-label">Sujets liés</span><div class="linked-list">${s.lies.filter((x) => byId[x]).map((x) => `<button class="linked-item" data-action="open" data-id="${x}"><span>${esc(byId[x].titre)}</span><span class="mini-tag tint" style="${tint(rub[byId[x].rubrique].couleur)}">${esc(rub[byId[x].rubrique].nom)}</span></button>`).join('')}</div></div>` : ''}
     </div>`;
   }
   const noteLinks = (text) => (text.match(/https?:\/\/[^\s<>"']+/g) || []).map((url) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`).join('');
@@ -809,6 +836,7 @@
 
   const actions = {
     go: (el) => go(el.dataset.v),
+    search: () => { go('programme'); $('#global-search').focus(); },
     jump: (el) => {
       phase = el.dataset.phase;
       filters = blankFilters();
@@ -888,7 +916,7 @@
     const dark = isDark();
     $('#theme-icon-sun').classList.toggle('hidden', !dark);
     $('#theme-icon-moon').classList.toggle('hidden', dark);
-    $('meta[name="theme-color"]').content = dark ? '#0F172A' : '#002465';
+    $('meta[name="theme-color"]').content = dark ? '#0A0F20' : '#F5F7FA';
   }
 
   function bind() {
@@ -1044,7 +1072,7 @@
       if (id) openSubject(id);
     } catch (err) {
       console.error(err);
-      $('#app-main').innerHTML = '<div class="card empty-state"><h2 class="h3">Impossible de charger le programme</h2><p>Vérifiez votre connexion puis rechargez la page.</p></div>';
+      $('#app-main').innerHTML = '<div class="sheet empty-state"><h2>Impossible de charger le programme</h2><p>Vérifiez votre connexion puis rechargez la page.</p></div>';
     }
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   }

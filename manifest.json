@@ -4,7 +4,7 @@
   "description": "Checklist interactive du Programme Commun des Concours d'Internat & Résidanat (437 sujets, révision espacée, planning).",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#F5F7FB",
+  "background_color": "#F5F7FA",
   "theme_color": "#002465",
   "lang": "fr",
   "icons": [

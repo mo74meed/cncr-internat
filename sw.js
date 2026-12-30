@@ -1,6 +1,6 @@
 // Réseau d'abord (les mises à jour arrivent tout de suite), cache en secours hors connexion.
-const CACHE = 'internat-checklist-v4';
-const ASSETS = ['./', './index.html', './styles.css', './core.js', './app.js', './programme.json', './programme-data.js', './manifest.json', './icon.svg', './fonts/inter-latin.woff2', './fonts/inter-latin-ext.woff2', './fonts/jakarta-latin.woff2', './fonts/jakarta-latin-ext.woff2', './icon-180.png', './icon-192.png', './icon-512.png', './Programme-concours-internat-residanat-Decembre-2026-VF.pdf'];
+const CACHE = 'internat-checklist-v5';
+const ASSETS = ['./', './index.html', './styles.css', './core.js', './app.js', './programme.json', './programme-data.js', './manifest.json', './icon.svg', './fonts/instrument-latin.woff2', './fonts/instrument-latin-ext.woff2', './fonts/bricolage-latin.woff2', './fonts/bricolage-latin-ext.woff2', './icon-180.png', './icon-192.png', './icon-512.png', './Programme-concours-internat-residanat-Decembre-2026-VF.pdf'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
